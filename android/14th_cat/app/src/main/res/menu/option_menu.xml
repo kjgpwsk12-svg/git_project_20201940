@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/item01"
+        android:title="더하기" />
+    <item
+        android:id="@+id/item02"
+        android:title="빼기" />
+    <item
+        android:id="@+id/item03"
+        android:title="곱하기" />
+    <item
+        android:id="@+id/item04"
+        android:title="나머지구하기" />
+
+</menu>
