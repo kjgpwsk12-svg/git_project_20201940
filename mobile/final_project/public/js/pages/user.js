@@ -4,7 +4,7 @@ import { getSupabase, getUser, koreanError } from "../core/auth.js";
 import { POST_COLUMNS, afterCursor, avatar, followButton, followingIds, postRow, profileCounts } from "../core/community.js";
 import { $, el } from "../core/dom.js";
 import { initShell } from "../core/shell.js";
-import { showMessage } from "../core/ui.js";
+import { showMessage, skeletonItems } from "../core/ui.js";
 
 initShell();
 
@@ -67,7 +67,7 @@ async function load(reset) {
   const list = $("user-posts");
   if (reset) {
     cursor = null;
-    list.replaceChildren(el("p", { class: "empty panel" }, "불러오는 중…"));
+    list.replaceChildren(...skeletonItems(3, "div", "panel"));
   }
   let query = client.from("posts").select(POST_COLUMNS).eq("author_id", profileId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGE_SIZE);
   query = tab === "sns" ? query.eq("board", "sns") : query.neq("board", "sns");

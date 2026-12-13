@@ -40,6 +40,13 @@ export function showMessage(target, text, kind = "error") {
   target.hidden = !text;
 }
 
+/** 목록을 불러오는 동안 보여 줄 자리 표시 (제목 줄 + 짧은 보조 줄) */
+export function skeletonItems(count, tag = "li", className = "") {
+  return Array.from({ length: count }, () =>
+    el(tag, { class: `skeleton-item ${className}`.trim(), "aria-hidden": "true" }, el("span", { class: "skeleton" }), el("span", { class: "skeleton" })),
+  );
+}
+
 export function skeletonRows(count, columns) {
   return Array.from({ length: count }, () =>
     el("tr", {}, ...Array.from({ length: columns }, () => el("td", {}, el("span", { class: "skeleton", style: "width:70%" })))),

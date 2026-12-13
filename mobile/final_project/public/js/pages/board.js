@@ -4,7 +4,7 @@ import { getSupabase, getUser, koreanError } from "../core/auth.js";
 import { POST_COLUMNS, postRow } from "../core/community.js";
 import { $, el, icon } from "../core/dom.js";
 import { initShell } from "../core/shell.js";
-import { showMessage } from "../core/ui.js";
+import { showMessage, skeletonItems } from "../core/ui.js";
 
 initShell();
 
@@ -84,7 +84,7 @@ async function load() {
   sortButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === state.sort)));
   listEl.setAttribute("aria-busy", "true");
   // 처음 불러올 때만 자리 표시를 보여 준다 (탭을 바꿀 때 목록이 깜빡이지 않게)
-  if (!listEl.children.length) listEl.replaceChildren(el("li", { class: "empty" }, "불러오는 중…"));
+  if (!listEl.children.length) listEl.replaceChildren(...skeletonItems(5));
 
   const client = await getSupabase();
   if (!client) {

@@ -1,33 +1,72 @@
 // 앱 골격: 사이드바(로고, 메뉴, 장 운영 상태, 계정), 상단바(검색, 날짜, 테마 스위치), 데모 안내, 푸터.
 // 각 페이지는 #sidebar, #topbar, #footer 자리만 두고 initShell()을 호출한다.
-import { marketStatus } from "/shared/market-hours.js";
+import { describeSessionChange, marketStatus, nextSessionChange } from "/shared/market-hours.js";
 import { getStatus } from "./api.js";
+import { alertBell, startAlertRunner } from "./alerts.js";
 import { getMyProfile, getSupabase, signOut } from "./auth.js";
 import { $, el, icon } from "./dom.js";
 import { createSearch } from "./search.js";
 
-/** 메뉴. 개발 단계에 따라 ready를 켠다. 준비 중인 메뉴는 "준비 중" 표시와 함께 비활성. */
+/**
+ * 메뉴: 큰 메뉴 7개. 하위 메뉴가 있는 큰 메뉴는 마우스를 올리거나 키보드로 들어가면 옆에 하위 메뉴가 뜬다.
+ * 지금 보고 있는 화면이 속한 큰 메뉴는 하위 메뉴를 펼쳐 둔다. 큰 메뉴를 누르면 첫 하위 메뉴로 간다.
+ * match: 이 메뉴로 표시할 다른 주소 (예: 종목 상세는 "종목 시세")
+ */
 export const MENU = [
+  { label: "홈", icon: "home", href: "/" },
   {
-    label: "마켓",
+    label: "주식",
+    icon: "candles",
     items: [
-      { href: "/", label: "홈", icon: "home", ready: true },
-      { href: "/stocks", label: "주식", icon: "candles", ready: true, match: ["/stocks", "/stock"] },
-      { href: "/news", label: "뉴스", icon: "news", ready: true },
-      { href: "/indicators", label: "경제지표", icon: "chart", ready: true },
-      { href: "/events", label: "경제 일정", icon: "clock", ready: true },
-      { href: "/map", label: "경제 지도", icon: "map", ready: true },
+      { href: "/stocks", label: "종목 시세", icon: "candles", match: ["/stocks", "/stock"] },
+      { href: "/screener", label: "종목 찾기", icon: "filter" },
+    ],
+  },
+  {
+    label: "뉴스·경제",
+    icon: "news",
+    items: [
+      { href: "/news", label: "뉴스", icon: "news" },
+      { href: "/indicators", label: "경제지표", icon: "chart" },
+      { href: "/events", label: "경제 일정", icon: "clock" },
+      { href: "/map", label: "경제 지도", icon: "map" },
+    ],
+  },
+  {
+    label: "포트폴리오",
+    icon: "briefcase",
+    // 포트폴리오 한 화면의 세 보기(?view=)를 하위 메뉴로 둔다
+    items: [
+      { href: "/portfolio", label: "보유 종목", icon: "briefcase", view: "holdings" },
+      { href: "/portfolio?view=history", label: "거래 기록", icon: "board", view: "history" },
+      { href: "/portfolio?view=calendar", label: "투자 캘린더", icon: "calendar", view: "calendar" },
     ],
   },
   {
     label: "내 투자",
-    items: [{ href: "/portfolio", label: "포트폴리오", icon: "briefcase", ready: true }],
+    icon: "wallet",
+    items: [
+      { href: "/paper", label: "모의 투자", icon: "wallet" },
+      { href: "/alerts", label: "알림", icon: "bell" },
+    ],
   },
   {
     label: "커뮤니티",
+    icon: "users",
     items: [
-      { href: "/feed", label: "커뮤니티", icon: "users", ready: true, match: ["/feed", "/user"] },
-      { href: "/board", label: "게시판", icon: "board", ready: true, match: ["/board", "/post", "/write"] },
+      { href: "/feed", label: "피드", icon: "users", match: ["/feed", "/user"] },
+      { href: "/board", label: "게시판", icon: "board", match: ["/board", "/post", "/write"] },
+    ],
+  },
+  {
+    // 따로 만든 웹 프로젝트 4개 (public/apps/, 서버 설정은 server/apps.js)
+    label: "미니 프로젝트",
+    icon: "link",
+    items: [
+      { href: "/apps/weather/", label: "빠른 날씨", icon: "sun" },
+      { href: "/apps/movie/", label: "무비노트", icon: "star" },
+      { href: "/apps/bus/", label: "경기버스 도착 안내", icon: "clock" },
+      { href: "/apps/travel/", label: "여행 안내", icon: "map" },
     ],
   },
 ];
@@ -37,9 +76,18 @@ export function logoImage(height = 30) {
   return el("img", { src: "/images/logo.webp", alt: "ECONOVA", height, style: `height:${height}px;width:auto;display:block` });
 }
 
+const currentPath = () => location.pathname.replace(/\.html$/, "");
+
 function isCurrent(item) {
-  const path = location.pathname.replace(/\.html$/, "");
+  const path = currentPath();
   if (item.href === "/") return path === "/" || path === "/index";
+  // 같은 화면의 보기(?view=)로 나뉜 메뉴: 주소의 view가 같아야 한다 (없으면 첫 보기)
+  if (item.view) {
+    const views = MENU.flatMap((m) => m.items ?? []).filter((i) => i.view && i.href.split("?")[0] === item.href.split("?")[0]);
+    const view = new URLSearchParams(location.search).get("view");
+    const shown = views.some((i) => i.view === view) ? view : views[0].view;
+    return path === item.href.split("?")[0] && shown === item.view;
+  }
   return (item.match ?? [item.href]).some((p) => path === p);
 }
 
@@ -53,43 +101,63 @@ export function initShell() {
     if (s && source) source.textContent = `시세: ${s.marketLabel}`;
   });
   renderAccount();
+  if ($("topbar")) startAlertRunner();
   // 화면 배너 오른쪽 아래 로고
   document.querySelectorAll("[data-hero-logo]").forEach((slot) => slot.replaceChildren(logoImage(26)));
 }
 
 // ----- 사이드바 -----
 
+/** 다른 화면이 메뉴 표시를 바꿀 때 (예: 같은 글 화면이지만 피드 글이면 "피드") */
+export function setCurrentNav(href) {
+  const sidebar = $("sidebar");
+  if (!sidebar) return;
+  sidebar.querySelectorAll("[aria-current]").forEach((a) => a.removeAttribute("aria-current"));
+  sidebar.querySelectorAll(".nav-entry.is-current").forEach((li) => li.classList.remove("is-current"));
+  const link = sidebar.querySelector(`.nav-sub a[href="${href}"]`) ?? sidebar.querySelector(`.nav-entry > a[href="${href}"]`);
+  if (!link) return;
+  link.setAttribute("aria-current", "page");
+  const entry = link.closest(".nav-entry");
+  entry?.classList.add("is-current");
+  const now = entry?.querySelector(".nav-now");
+  if (now) now.textContent = link.textContent;
+}
+
 function renderSidebar() {
   const sidebar = $("sidebar");
   if (!sidebar) return;
   sidebar.className = "sidebar";
 
-  const groups = MENU.map((group) =>
-    el(
-      "div",
-      { class: "nav-group" },
-      el("p", { class: "nav-label" }, group.label),
-      el(
-        "ul",
-        {},
-        ...group.items.map((item) =>
-          el(
-            "li",
-            {},
-            item.ready
-              ? el("a", { class: "nav-item", href: item.href, "aria-current": isCurrent(item) ? "page" : null }, icon(item.icon, 18), item.label)
-              : el(
-                  "span",
-                  { class: "nav-item", "aria-disabled": "true" },
-                  icon(item.icon, 18),
-                  item.label,
-                  el("span", { class: "nav-soon" }, "준비 중"),
-                ),
-          ),
-        ),
+  const entries = MENU.map((menu, i) => {
+    if (!menu.items) {
+      const on = isCurrent(menu);
+      return el(
+        "li",
+        { class: `nav-entry${on ? " is-current" : ""}` },
+        el("a", { class: "nav-item", href: menu.href, "aria-current": on ? "page" : null }, icon(menu.icon, 18), menu.label),
+      );
+    }
+    const current = menu.items.find(isCurrent);
+    const subId = `nav-sub-${i}`;
+    const parent = el(
+      "a",
+      { class: "nav-item", href: menu.items[0].href, "aria-controls": subId },
+      icon(menu.icon, 18),
+      el("span", { class: "nav-text" }, menu.label, el("small", { class: "nav-now" }, current?.label ?? "")),
+      el("span", { class: "nav-chevron" }, icon("chevronRight", 14)),
+    );
+    const sub = el(
+      "ul",
+      { class: "nav-sub", id: subId, "aria-label": `${menu.label} 메뉴` },
+      el("li", { class: "nav-sub-title", "aria-hidden": "true" }, menu.label),
+      ...menu.items.map((item) =>
+        el("li", {}, el("a", { href: item.href, "aria-current": isCurrent(item) ? "page" : null }, icon(item.icon, 16), item.label)),
       ),
-    ),
-  );
+    );
+    const li = el("li", { class: `nav-entry has-sub${current ? " is-current" : ""}` }, parent, sub);
+    attachFlyout(li, parent, sub);
+    return li;
+  });
 
   const status = el("div", { class: "market-status" });
   const drawStatus = () => {
@@ -100,19 +168,56 @@ function renderSidebar() {
           "div",
           { class: "status-row", title: `${s.detail} · 공휴일 미반영` },
           el("span", {}, el("span", { class: `status-dot ${s.state}` }), el("strong", {}, market === "KR" ? "한국" : "미국")),
-          el("span", {}, s.label),
+          el("span", { class: "status-text" }, s.label, el("small", {}, describeSessionChange(nextSessionChange(market)))),
         );
       }),
     );
   };
   drawStatus();
-  setInterval(drawStatus, 60_000);
+  setInterval(drawStatus, 30_000);
 
   sidebar.replaceChildren(
     el("a", { class: "brand", href: "/", "aria-label": "ECONOVA 홈" }, logoImage(30)),
-    el("nav", { class: "nav", "aria-label": "주 메뉴" }, ...groups),
+    el("nav", { class: "nav", "aria-label": "주 메뉴" }, el("ul", { class: "nav-list" }, ...entries)),
     el("div", { class: "sidebar-foot" }, status, el("div", { id: "side-account" })),
   );
+}
+
+/**
+ * 하위 메뉴 띄우기: 마우스를 올리거나 키보드 초점이 들어오면 큰 메뉴 오른쪽에 붙여 띄운다.
+ * 사이드바 메뉴 목록은 스크롤 영역이라 잘리지 않도록 화면 기준(fixed)으로 위치를 잡는다.
+ * 지금 화면이 속한 큰 메뉴는 이미 펼쳐져 있어 띄우지 않고, 서랍 메뉴(좁은 화면)에서는 모두 펼쳐 둔다.
+ */
+const drawerMode = () => matchMedia("(max-width: 960px)").matches;
+function attachFlyout(li, parent, sub) {
+  let timer = null;
+  const open = () => {
+    if (drawerMode() || li.classList.contains("is-current")) return;
+    clearTimeout(timer);
+    document.querySelectorAll(".nav-entry.flyout-open").forEach((other) => other !== li && other.classList.remove("flyout-open"));
+    li.classList.add("flyout-open");
+    const rect = parent.getBoundingClientRect();
+    sub.style.left = `${rect.right + 6}px`;
+    // 화면 아래로 넘치면 위로 올린다
+    sub.style.top = `${Math.max(8, Math.min(rect.top - 6, innerHeight - sub.offsetHeight - 8))}px`;
+  };
+  // 큰 메뉴에서 하위 메뉴로 마우스를 옮기는 사이에 닫히지 않게 조금 기다린다
+  const close = (delay = 150) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => li.classList.remove("flyout-open"), delay);
+  };
+  li.addEventListener("mouseenter", open);
+  li.addEventListener("mouseleave", () => close());
+  li.addEventListener("focusin", open);
+  li.addEventListener("focusout", (e) => {
+    if (!li.contains(e.relatedTarget)) close(0);
+  });
+  li.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && li.classList.contains("flyout-open")) {
+      close(0);
+      parent.focus();
+    }
+  });
 }
 
 function toggleSidebar(open) {
@@ -157,7 +262,7 @@ function renderTopbar() {
   });
   drawTheme();
 
-  const today = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "numeric", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" }).format(new Date());
+  const clock = createClock();
 
   topbar.replaceChildren(
     el("a", { class: "sr-only", href: "#main" }, "본문으로 건너뛰기"),
@@ -174,12 +279,51 @@ function renderTopbar() {
       icon("menu", 18),
     ),
     createSearch(),
-    el("div", { class: "topbar-actions" }, el("span", { class: "topbar-date num" }, today), themeSwitch, el("div", { id: "account", style: "display:flex;gap:4px" })),
+    el("div", { class: "topbar-actions" }, clock, alertBell(), themeSwitch, el("div", { id: "account", style: "display:flex;gap:4px" })),
   );
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("sidebar")?.classList.contains("open")) toggleSidebar(false);
   });
+}
+
+/**
+ * 상단바 시계: 서울 날짜·시각(초 단위)과 뉴욕 시각. 마우스를 올리면 두 시장의 개장·마감까지 남은 시간.
+ * 시세의 "기준 시각"과 비교하기 쉽게 서울 시각을 크게 보여준다.
+ */
+function createClock() {
+  const fmt = (timeZone, options) => new Intl.DateTimeFormat("ko-KR", { timeZone, ...options });
+  const seoulDate = fmt("Asia/Seoul", { month: "numeric", day: "numeric", weekday: "short" });
+  const seoulTime = fmt("Asia/Seoul", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const nyTime = fmt("America/New_York", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const dayOf = (timeZone) => fmt(timeZone, { day: "numeric" });
+  const nyDay = dayOf("America/New_York");
+  const seoulDay = dayOf("Asia/Seoul");
+
+  const date = el("span", { class: "clock-date" });
+  const time = el("strong", { class: "clock-time num" });
+  const ny = el("span", { class: "clock-ny num" });
+  const box = el("div", { class: "clock" }, date, time, ny);
+  const tick = () => {
+    const now = new Date();
+    date.textContent = seoulDate.format(now);
+    time.textContent = seoulTime.format(now);
+    ny.textContent = `뉴욕 ${nyTime.format(now)}${nyDay.format(now) !== seoulDay.format(now) ? " (전날)" : ""}`;
+  };
+  const describe = () => {
+    const lines = ["KR", "US"].map((m) => `${m === "KR" ? "한국" : "미국"} ${marketStatus(m).label} · ${describeSessionChange(nextSessionChange(m))}`);
+    box.title = lines.join("\n");
+    box.setAttribute("aria-label", `서울 시각 (${lines.join(", ")})`);
+  };
+  tick();
+  describe();
+  // 초가 바뀌는 순간에 맞춰 1초마다 갱신
+  setTimeout(() => {
+    tick();
+    setInterval(tick, 1000);
+  }, 1000 - (Date.now() % 1000));
+  setInterval(describe, 30_000);
+  return box;
 }
 
 /** 계정: 사이드바 아래 프로필, 상단바 로그아웃 버튼 */
@@ -252,6 +396,7 @@ function renderFooter() {
       "p",
       { class: "footer-links" },
       el("span", {}, "© ECONOVA"),
+      el("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer" }, "차트: TradingView Lightweight Charts™"),
       el("a", { href: "/terms" }, "이용약관"),
       el("a", { href: "/privacy" }, "개인정보 처리방침"),
     ),

@@ -9,6 +9,7 @@ import {
   validateTransaction,
   valuePortfolio,
 } from "/shared/portfolio.js";
+import { analyzePortfolio } from "/shared/portfolio-risk.js";
 import { findCatalogEntry, parseSymbolId } from "/shared/symbols.js";
 import { DONUT_COLORS, donut } from "../components/donut.js";
 import { createStockPicker } from "../components/stock-picker.js";
@@ -16,8 +17,8 @@ import { api } from "../core/api.js";
 import { getSupabase, koreanError, requireUser } from "../core/auth.js";
 import { $, el, icon } from "../core/dom.js";
 import { setFieldError } from "../core/form.js";
-import { fetchQuotes } from "../core/quotes.js";
-import { initShell } from "../core/shell.js";
+import { everyVisible, fetchQuotes } from "../core/quotes.js";
+import { initShell, setCurrentNav } from "../core/shell.js";
 import { fetchedText, showMessage, showToast } from "../core/ui.js";
 
 initShell();
@@ -70,12 +71,36 @@ function typeBadge(type) {
 async function init() {
   $("content").hidden = false;
   document.querySelectorAll("#port-tabs button").forEach((b) => b.addEventListener("click", () => selectView(b.dataset.view)));
+  // 이 화면에서 사이드 메뉴의 포트폴리오 하위 메뉴를 누르면 새로 불러오지 않고 보기만 바꾼다
+  document.getElementById("sidebar")?.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="/portfolio"]');
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const view = new URL(link.href).searchParams.get("view") ?? "holdings";
+    if (!VIEWS.includes(view)) return;
+    e.preventDefault();
+    selectView(view);
+  });
   $("add-btn").addEventListener("click", () => openDialog());
   setupHistoryFilters();
   setupCalendarNav();
   setupDialog();
   await reload();
   selectView(state.view);
+  // 장중 시세 변화가 평가금액에 바로 반영되도록 1분마다 현재가만 다시 받는다 (탭이 보일 때만)
+  everyVisible(60_000, refreshPrices);
+}
+
+/** 보유 종목 현재가만 다시 받아 요약·보유 표를 갱신한다 (거래 기록과 분석은 그대로) */
+async function refreshPrices() {
+  const heldIds = (state.holdings ?? []).filter((h) => h.quantity > 0).map((h) => h.symbolId);
+  if (!heldIds.length) return;
+  const quotes = await fetchQuotes(heldIds.slice(0, 60)).catch(() => null);
+  if (!quotes) return;
+  for (const [id, r] of Object.entries(quotes)) if (r.quote) state.prices[id] = r.quote.price;
+  const any = Object.values(quotes).find((r) => r.fetchedAt);
+  $("price-time").replaceChildren(any ? fetchedText(any) : "");
+  renderSummary();
+  renderHoldings();
 }
 
 function selectView(view) {
@@ -86,6 +111,8 @@ function selectView(view) {
   if (view === "holdings") url.searchParams.delete("view");
   else url.searchParams.set("view", view);
   history.replaceState(null, "", url);
+  // 사이드 메뉴의 하위 메뉴(보유 종목·거래 기록·투자 캘린더)도 함께 맞춘다
+  setCurrentNav(view === "holdings" ? "/portfolio" : `/portfolio?view=${view}`);
 }
 
 /** 거래를 다시 읽고 계산·시세·화면을 모두 갱신한다 */
@@ -131,6 +158,72 @@ async function reload() {
   renderHoldings();
   renderHistory();
   renderCalendar();
+  renderAnalysis();
+}
+
+// ----- 포트폴리오 분석 -----
+
+const MAX_ANALYSIS = 12; // 일봉을 불러올 최대 종목 수 (비중 큰 순)
+const candleCache = new Map();
+
+async function renderAnalysis() {
+  const box = $("port-analysis");
+  const rows = state.valued.rows.filter((r) => r.weight !== null).sort((a, b) => b.weight - a.weight).slice(0, MAX_ANALYSIS);
+  box.hidden = rows.length === 0;
+  if (!rows.length) return;
+  $("analysis-kpis").replaceChildren(el("p", { class: "muted sm" }, "종목별 시세 흐름을 불러오는 중…"));
+
+  const candlesById = {};
+  await Promise.all(
+    rows.map(async (r) => {
+      if (!candleCache.has(r.symbolId)) {
+        candleCache.set(r.symbolId, api(`/api/stocks/${encodeURIComponent(r.symbolId)}/candles`).then((d) => d.value).catch(() => null));
+      }
+      const candles = await candleCache.get(r.symbolId);
+      if (candles) candlesById[r.symbolId] = candles;
+    }),
+  );
+  const result = analyzePortfolio(
+    rows.map((r) => ({ id: r.symbolId, name: nameOf(r.symbolId), weight: r.weight / 100 })),
+    candlesById,
+  );
+  if (!result) {
+    $("analysis-kpis").replaceChildren(el("p", { class: "muted sm" }, "시세 흐름을 불러오지 못해 분석할 수 없어요."));
+    return;
+  }
+
+  const pct = (v, digits = 0) => (v === null ? "—" : `${(v * 100).toFixed(digits)}%`);
+  const kpi = (label, value, note) =>
+    el("div", { class: "panel kpi" }, el("dt", { class: "kpi-label" }, label), el("dd", { class: "kpi-value" }, value), el("dd", { class: "kpi-change sm muted" }, note));
+  $("analysis-kpis").replaceChildren(
+    kpi("실질 종목 수", `${result.effectiveCount.toFixed(1)}개`, "비중을 고려하면 이만큼 나눠 투자한 효과"),
+    kpi("가장 큰 비중", pct(result.maxWeight.weight), result.maxWeight.name),
+    kpi("전체 변동성 (연)", pct(result.volatility), `종목별 단순 합이면 ${pct(result.standaloneVolatility)}`),
+    kpi("최대 낙폭", result.maxDrawdown === null ? "—" : formatPercent(result.maxDrawdown * 100), `지금 비중으로 최근 ${result.days}거래일을 보냈다면`),
+  );
+  $("analysis-notes").replaceChildren(...result.notes.map((n) => el("li", { class: `port-note ${n.tone}` }, n.text)));
+
+  const corr = $("analysis-corr");
+  if (result.correlations.length) {
+    corr.replaceChildren(
+      el("caption", { class: "corr-caption" }, "종목끼리 같이 움직인 정도 (상관계수: 1 같이, 0 무관, −1 반대)"),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "종목 쌍"), el("th", { scope: "col", class: "right" }, "상관"), el("th", { scope: "col" }, ""))),
+      el(
+        "tbody",
+        {},
+        result.correlations.slice(0, 8).map((c) =>
+          el(
+            "tr",
+            {},
+            el("td", {}, `${c.a} · ${c.b}`),
+            el("td", { class: "right num strong" }, c.value.toFixed(2)),
+            el("td", { class: "corr-bar-cell" }, el("span", { class: `corr-bar ${c.value >= 0.7 ? "high" : c.value <= 0.2 ? "low" : ""}`, style: `width:${Math.round(Math.abs(c.value) * 100)}%` })),
+          ),
+        ),
+      ),
+    );
+  } else corr.replaceChildren();
+  $("analysis-source").textContent = `보유 비중 큰 순 최대 ${MAX_ANALYSIS}종목, 공통 거래일 ${result.days}일의 종가로 계산했어요. 과거 움직임 기준이며 앞으로도 같다는 보장은 없어요.`;
 }
 
 // ----- 요약 -----

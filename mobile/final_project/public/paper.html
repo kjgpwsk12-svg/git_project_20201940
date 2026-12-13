@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>모의 투자 · ECONOVA</title>
+  <meta name="description" content="이코노바(ECONOVA) · 국내외 주식·경제 정보 통합 분석 플랫폼">
+  <link rel="icon" href="/images/favicon.png" type="image/png">
+  <script src="/js/theme-init.js"></script>
+  <link rel="preload" href="/vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/board.css">
+  <link rel="stylesheet" href="/css/tools.css">
+  <script defer src="/vendor/supabase.js"></script>
+  <script type="module" src="/js/pages/paper.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="app-main">
+      <header id="topbar" class="topbar"></header>
+      <main id="main" class="content">
+        <section class="hero hero-slim" aria-labelledby="page-title">
+          <img class="hero-art photo" src="/images/scenes/swiss-photo.webp" alt="" aria-hidden="true">
+          <div class="hero-text">
+            <h1 id="page-title">모의 투자</h1>
+            <p>가상의 1,000만 원으로 실제 시세에 사고팔아 보세요. 돈은 오가지 않고, 기록은 이 브라우저에 저장돼요.</p>
+          </div>
+          <span class="hero-brand" data-hero-logo aria-hidden="true"></span>
+        </section>
+
+        <dl class="kpi-grid hero-kpis kpi-4" aria-label="모의 계좌 요약">
+          <div class="panel kpi"><dt class="kpi-label">총자산</dt><dd class="kpi-value" id="sum-equity">-</dd><dd class="kpi-change" id="sum-return"></dd></div>
+          <div class="panel kpi"><dt class="kpi-label">주문 가능 현금</dt><dd class="kpi-value" id="sum-cash">-</dd><dd class="kpi-change sm muted" id="sum-start"></dd></div>
+          <div class="panel kpi"><dt class="kpi-label">평가손익</dt><dd class="kpi-value" id="sum-profit">-</dd><dd class="kpi-change" id="sum-rate"></dd></div>
+          <div class="panel kpi"><dt class="kpi-label">실현손익</dt><dd class="kpi-value" id="sum-realized">-</dd><dd class="kpi-change sm muted" id="sum-trades"></dd></div>
+        </dl>
+
+        <p class="alert error" id="page-message" role="alert" hidden></p>
+
+        <div class="paper-grid">
+          <section class="panel paper-order" aria-labelledby="order-title">
+            <div class="panel-head"><h2 class="panel-title" id="order-title">주문</h2></div>
+            <form class="form paper-form" id="order-form" novalidate>
+              <div class="field">
+                <label for="order-stock">종목</label>
+                <div id="order-picker"></div>
+              </div>
+              <div class="paper-quote" id="order-quote" aria-live="polite"></div>
+              <div class="field">
+                <label for="order-qty">수량 (주)</label>
+                <div class="qty-row">
+                  <input class="input" id="order-qty" inputmode="numeric" autocomplete="off" value="1" aria-describedby="order-hint">
+                  <button class="btn ghost sm" type="button" id="qty-max">최대</button>
+                </div>
+                <p class="hint" id="order-hint"></p>
+              </div>
+              <p class="paper-estimate sm" id="order-estimate"></p>
+              <p class="alert" id="order-message" role="alert" hidden></p>
+              <div class="paper-actions">
+                <button class="btn buy" type="submit" data-side="buy" id="buy-btn">매수</button>
+                <button class="btn sell" type="submit" data-side="sell" id="sell-btn">매도</button>
+              </div>
+              <p class="xs muted">현재가로 바로 체결돼요. 수수료(국내 0.015%, 해외 0.25%)와 국내 매도 세금(0.18%)을 대략 반영해요. 해외 종목은 환율로 원화 현금에서 빠져요.</p>
+            </form>
+          </section>
+
+          <section class="panel" aria-labelledby="hold-title">
+            <div class="panel-head">
+              <h2 class="panel-title" id="hold-title">보유 종목</h2>
+              <span class="panel-meta list-time" id="price-time"></span>
+            </div>
+            <div class="table-wrap">
+              <table class="table paper-table">
+                <thead>
+                  <tr>
+                    <th scope="col">종목</th>
+                    <th scope="col" class="right">수량</th>
+                    <th scope="col" class="right hide-sm">평균단가</th>
+                    <th scope="col" class="right">현재가</th>
+                    <th scope="col" class="right">평가손익</th>
+                  </tr>
+                </thead>
+                <tbody id="holdings"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel" aria-labelledby="history-title" style="margin-top:18px">
+          <div class="panel-head">
+            <h2 class="panel-title" id="history-title">거래 내역</h2>
+            <button class="btn ghost sm danger" id="reset-btn" type="button" style="margin-left:auto">계좌 초기화</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table paper-table">
+              <thead>
+                <tr>
+                  <th scope="col">시각</th>
+                  <th scope="col">종목</th>
+                  <th scope="col">구분</th>
+                  <th scope="col" class="right">수량</th>
+                  <th scope="col" class="right">가격</th>
+                  <th scope="col" class="right hide-sm">수수료·세금</th>
+                </tr>
+              </thead>
+              <tbody id="history"></tbody>
+            </table>
+          </div>
+          <p class="xs muted paper-note">종목 페이지의 "내 매매 복기"에서 모의 거래를 차트와 맞춰 볼 수 있어요.</p>
+        </section>
+      </main>
+      <footer id="footer"></footer>
+    </div>
+  </div>
+</body>
+</html>

@@ -80,6 +80,24 @@ describe("API (데모 모드)", () => {
   it("없는 종목 주소는 404", async () => {
     const res = await fetch(`${base}/api/stocks/nope`);
     assert.equal(res.status, 404);
+    assert.equal((await fetch(`${base}/api/stocks/nope/candles`)).status, 404);
+  });
+
+  it("종목 상태 요약: 고른 종목과 주요 종목 전체", async () => {
+    const body = await (await fetch(`${base}/api/snapshots?ids=KR.005930,nope,US.NAS.AAPL`)).json();
+    assert.deepEqual(body.results.map((r) => r.id), ["KR.005930", "US.NAS.AAPL"]);
+    const s = body.results[0].snapshot;
+    assert.ok(s.price > 0 && s.rsi > 0 && s.trend && s.tally);
+    assert.equal(body.results[1].name, "Apple");
+    const all = await (await fetch(`${base}/api/snapshots?ids=catalog`)).json();
+    assert.ok(all.results.length > 40);
+    assert.ok(all.results.every((r) => r.snapshot));
+  });
+
+  it("종목 일봉만", async () => {
+    const body = await (await fetch(`${base}/api/stocks/KR.005930/candles`)).json();
+    assert.ok(body.value.length > 100);
+    assert.ok(body.value.every((c) => c.date && c.close > 0));
   });
 
   it("화면과 공용 모듈, 차트 라이브러리를 제공한다", async () => {

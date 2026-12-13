@@ -18,9 +18,9 @@
 </head>
 <body>
   <div class="app">
-    <aside id="sidebar"></aside>
+    <aside id="sidebar" class="sidebar"></aside>
     <div class="app-main">
-      <header id="topbar"></header>
+      <header id="topbar" class="topbar"></header>
       <main id="main" class="content">
         <section class="hero hero-slim" aria-labelledby="page-title">
           <img class="hero-art photo" src="/images/scenes/grandcanyon-photo.webp" alt="" aria-hidden="true">
@@ -77,6 +77,13 @@
                 <ul class="alloc-legend" id="alloc-legend"></ul>
               </section>
             </div>
+            <section class="port-analysis" aria-labelledby="analysis-title" id="port-analysis" hidden>
+              <h3 class="alloc-title" id="analysis-title">포트폴리오 분석</h3>
+              <dl class="kpi-grid port-analysis-kpis" id="analysis-kpis"></dl>
+              <ul class="port-notes" id="analysis-notes"></ul>
+              <div class="table-wrap"><table class="table corr-table" id="analysis-corr"></table></div>
+              <p class="xs muted" id="analysis-source"></p>
+            </section>
           </div>
 
           <!-- 거래 기록 -->

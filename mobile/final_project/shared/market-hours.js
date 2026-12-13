@@ -31,3 +31,29 @@ export function marketStatus(market, now = new Date()) {
   }
   return { state: "closed", label: "장 마감", detail: hours };
 }
+
+/**
+ * 다음 개장·마감까지 남은 시간 (주말 반영, 공휴일 미반영)
+ * @returns {{ event: "open" | "close", minutes: number, weekday: number }} weekday: 그 일이 일어나는 현지 요일 (0=일)
+ */
+export function nextSessionChange(market, now = new Date()) {
+  const { date, minutes } = toMarketLocal(now.toISOString(), market);
+  const session = SESSIONS[market];
+  const day = weekdayOf(date);
+  const weekday = day !== 0 && day !== 6;
+  if (weekday && minutes >= session.open && minutes < session.close) return { event: "close", minutes: session.close - minutes, weekday: day };
+  if (weekday && minutes < session.open) return { event: "open", minutes: session.open - minutes, weekday: day };
+  // 오늘 장이 끝났거나 주말이면 다음 평일 개장
+  let add = 1;
+  while ([0, 6].includes((day + add) % 7)) add++;
+  return { event: "open", minutes: add * 1440 - minutes + session.open, weekday: (day + add) % 7 };
+}
+
+/** 남은 시간을 짧은 문장으로: "마감까지 2시간 5분", "개장까지 35분", "월요일 개장" */
+export function describeSessionChange({ event, minutes, weekday }) {
+  const what = event === "open" ? "개장" : "마감";
+  if (minutes >= 1440) return `${"일월화수목금토"[weekday]}요일 ${what}`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${what}까지 ${h ? `${h}시간 ` : ""}${m}분`;
+}

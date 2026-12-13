@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>종목 찾기 · ECONOVA</title>
+  <meta name="description" content="이코노바(ECONOVA) · 국내외 주식·경제 정보 통합 분석 플랫폼">
+  <link rel="icon" href="/images/favicon.png" type="image/png">
+  <script src="/js/theme-init.js"></script>
+  <link rel="preload" href="/vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/tools.css">
+  <script defer src="/vendor/supabase.js"></script>
+  <script type="module" src="/js/pages/screener.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="app-main">
+      <header id="topbar" class="topbar"></header>
+      <main id="main" class="content">
+        <section class="hero hero-slim" aria-labelledby="page-title">
+          <img class="hero-art photo" src="/images/scenes/mountain-photo.webp" alt="" aria-hidden="true">
+          <div class="hero-text">
+            <h1 id="page-title">종목 찾기</h1>
+            <p>추세선·RSI·거래량·예측 확률 같은 조건으로 지금 눈여겨볼 종목을 골라 보세요.</p>
+          </div>
+          <span class="hero-brand" data-hero-logo aria-hidden="true"></span>
+        </section>
+
+        <section class="panel screener-panel" aria-labelledby="filter-title">
+          <div class="panel-head">
+            <h2 class="panel-title" id="filter-title">조건</h2>
+            <button class="btn ghost sm" id="reset" type="button" style="margin-left:auto">조건 초기화</button>
+          </div>
+          <div class="screener-filters">
+            <div class="tabs" role="tablist" aria-label="시장" id="market-tabs">
+              <button type="button" role="tab" aria-selected="true" data-market="all">전체</button>
+              <button type="button" role="tab" aria-selected="false" data-market="KR">국내</button>
+              <button type="button" role="tab" aria-selected="false" data-market="US">해외</button>
+            </div>
+            <fieldset class="preset-group">
+              <legend class="field-legend">빠른 조건 (여러 개 고르면 모두 만족하는 종목)</legend>
+              <div class="chip-row" id="presets"></div>
+            </fieldset>
+            <details class="screener-more" id="more">
+              <summary>세부 조건</summary>
+              <div class="screener-grid">
+                <div class="field">
+                  <label for="rsi-min">RSI 범위</label>
+                  <div class="range-pair"><input class="input sm" id="rsi-min" inputmode="numeric" placeholder="0"><span>~</span><input class="input sm" id="rsi-max" inputmode="numeric" placeholder="100" aria-label="RSI 최대"></div>
+                </div>
+                <div class="field">
+                  <label for="change-min">오늘 등락률 (%)</label>
+                  <div class="range-pair"><input class="input sm" id="change-min" inputmode="decimal" placeholder="-30"><span>~</span><input class="input sm" id="change-max" inputmode="decimal" placeholder="30" aria-label="등락률 최대"></div>
+                </div>
+                <div class="field">
+                  <label for="bias">추세선 형성 방향</label>
+                  <select class="input sm" id="bias">
+                    <option value="all">전체</option>
+                    <option value="up">상승 쪽</option>
+                    <option value="down">하락 쪽</option>
+                    <option value="neutral">방향 중립</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="up-min">한 달 뒤 오를 확률 (% 이상)</label>
+                  <input class="input sm" id="up-min" inputmode="numeric" placeholder="예: 55">
+                </div>
+                <div class="field">
+                  <label for="volume-min">거래량 (평소의 몇 배 이상)</label>
+                  <input class="input sm" id="volume-min" inputmode="decimal" placeholder="예: 1.5">
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="result-title" style="margin-top:18px">
+          <div class="panel-head">
+            <h2 class="panel-title" id="result-title">결과</h2>
+            <span class="panel-meta" id="result-count" aria-live="polite"></span>
+            <span class="panel-meta list-time" id="result-time"></span>
+          </div>
+          <p class="alert error" id="result-error" role="alert" hidden style="margin:12px 20px 0"></p>
+          <div class="table-wrap">
+            <table class="table screener-table">
+              <thead>
+                <tr>
+                  <th scope="col">종목</th>
+                  <th scope="col" class="right"><button class="th-sort" type="button" data-sort="change">등락률</button></th>
+                  <th scope="col" class="right"><button class="th-sort" type="button" data-sort="rsi">RSI</button></th>
+                  <th scope="col" class="hide-sm">추세선 형성</th>
+                  <th scope="col" class="right hide-sm"><button class="th-sort" type="button" data-sort="position">선 사이 위치</button></th>
+                  <th scope="col" class="right hide-sm"><button class="th-sort" type="button" data-sort="volume">거래량</button></th>
+                  <th scope="col" class="right"><button class="th-sort" type="button" data-sort="up">오를 확률</button></th>
+                  <th scope="col" class="right hide-sm"><button class="th-sort" type="button" data-sort="score">신호</button></th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p class="xs muted screener-note">주요 국내·해외 종목의 일봉으로 계산했어요. "오를 확률"은 예측선의 한 달(20거래일) 뒤 확률, "신호"는 종목 상태 신호 중 상승 쪽 수 − 하락 쪽 수예요. 조건에 맞는다고 오른다는 뜻은 아니며 투자 추천이 아니에요.</p>
+        </section>
+      </main>
+      <footer id="footer"></footer>
+    </div>
+  </div>
+</body>
+</html>

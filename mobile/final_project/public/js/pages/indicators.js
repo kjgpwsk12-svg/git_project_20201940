@@ -5,7 +5,7 @@ import { toneOf } from "/shared/format.js";
 import { api, getStatus } from "../core/api.js";
 import { $, el, icon } from "../core/dom.js";
 import { initShell } from "../core/shell.js";
-import { showMessage } from "../core/ui.js";
+import { showMessage, skeletonItems } from "../core/ui.js";
 
 initShell();
 
@@ -16,7 +16,7 @@ const state = { items: [], selected: params.get("id") ?? "KRRATE", years: [1, 3,
 // ----- 지표 카드 -----
 
 async function load() {
-  $("groups").replaceChildren(el("p", { class: "empty panel" }, "공식 자료에서 지표를 불러오는 중…"));
+  $("groups").replaceChildren(...skeletonItems(4, "div", "panel"));
   try {
     const data = await api("/api/indicators");
     if (!data.available) {
@@ -104,7 +104,7 @@ function ensureChart() {
   const colors = palette();
   chart = createChart($("chart"), {
     autoSize: true,
-    layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: colors.text, fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 12 },
+    layout: { attributionLogo: false, background: { type: ColorType.Solid, color: "transparent" }, textColor: colors.text, fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 12 },
     grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
     rightPriceScale: { borderVisible: false, minimumWidth: 64 },
     timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },

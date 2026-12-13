@@ -36,11 +36,16 @@ import { findTopic } from "../../shared/news-topics.js";
  * - NAVER API HUB(naverapihub.apigw.ntruss.com): 새로 받는 키. 주소·헤더가 다르고 종량제 과금이다.
  *   뉴스 경로 /search/v1/news는 네이버 클라우드 이관 가이드(guide.ncloud-docs.com/docs/apihub-migration)에서 확인했다.
  */
+export const NAVER_HUB_DAILY_LIMIT = 300;
+
 export function naverNewsEndpoint(env) {
   if (env.NAVER_HUB_CLIENT_ID && env.NAVER_HUB_CLIENT_SECRET) {
+    // 종량제라 하루 호출 수에 상한을 둔다 (NAVER_HUB_DAILY_LIMIT, 기본 300회). 넘으면 그날은 부르지 않는다
+    const limit = Number.parseInt(env.NAVER_HUB_DAILY_LIMIT, 10);
     return {
       url: "https://naverapihub.apigw.ntruss.com/search/v1/news",
       headers: { "X-NCP-APIGW-API-KEY-ID": env.NAVER_HUB_CLIENT_ID, "X-NCP-APIGW-API-KEY": env.NAVER_HUB_CLIENT_SECRET },
+      dailyLimit: Number.isFinite(limit) && limit >= 0 ? limit : NAVER_HUB_DAILY_LIMIT,
     };
   }
   if (env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET) {
@@ -52,9 +57,22 @@ export function naverNewsEndpoint(env) {
   return null;
 }
 
-/** 국내 뉴스: 네이버 검색 API(뉴스). endpoint는 naverNewsEndpoint()의 결과 */
-export function createNaverNewsProvider(endpoint) {
+/**
+ * 국내 뉴스: 네이버 검색 API(뉴스). endpoint는 naverNewsEndpoint()의 결과
+ * endpoint.dailyLimit이 있으면 서울 날짜 기준 하루 호출 수를 센다 (서버 메모리 기준: 서버를 다시 켜면 0부터)
+ */
+export function createNaverNewsProvider(endpoint, now = () => new Date()) {
+  const usage = { day: null, count: 0 };
+  function take() {
+    if (endpoint.dailyLimit == null) return;
+    const day = now().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+    if (usage.day !== day) Object.assign(usage, { day, count: 0 });
+    if (usage.count >= endpoint.dailyLimit) throw new Error(`오늘 네이버 뉴스 호출 한도(${endpoint.dailyLimit}회)를 다 썼어요`);
+    usage.count += 1;
+  }
+
   async function search(query, display) {
+    take();
     const url = new URL(endpoint.url);
     url.searchParams.set("query", query);
     url.searchParams.set("display", String(display));
@@ -64,8 +82,11 @@ export function createNaverNewsProvider(endpoint) {
     const body = await res.json();
     return (body.items ?? []).map((item, i) => {
       const link = safeUrl(item.originallink) ?? safeUrl(item.link);
+      const naverLink = safeUrl(item.link);
       return {
         id: `${item.link}#${i}`,
+        // 언론사 페이지를 읽지 못할 때(AI 요약) 쓰는 네이버 뉴스 페이지 주소
+        altUrl: naverLink && naverLink !== link && /^https:\/\/n\.news\.naver\.com\//.test(naverLink) ? naverLink : null,
         title: cleanText(item.title),
         summary: cleanText(item.description),
         url: link,
@@ -77,6 +98,7 @@ export function createNaverNewsProvider(endpoint) {
 
   return {
     label: "네이버 뉴스 검색",
+    usage: () => ({ ...usage, limit: endpoint.dailyLimit ?? null }),
     // 네이버 검색 API 약관은 검색 결과의 저장·캐싱을 제한하므로 서버에 보관하지 않는다
     noCache: true,
     getNews: (_symbol, name) => search(name, 100),

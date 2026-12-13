@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>알림 · ECONOVA</title>
+  <meta name="description" content="이코노바(ECONOVA) · 국내외 주식·경제 정보 통합 분석 플랫폼">
+  <link rel="icon" href="/images/favicon.png" type="image/png">
+  <script src="/js/theme-init.js"></script>
+  <link rel="preload" href="/vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/board.css">
+  <link rel="stylesheet" href="/css/tools.css">
+  <script defer src="/vendor/supabase.js"></script>
+  <script type="module" src="/js/pages/alerts.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="app-main">
+      <header id="topbar" class="topbar"></header>
+      <main id="main" class="content">
+        <section class="hero hero-slim" aria-labelledby="page-title">
+          <img class="hero-art photo" src="/images/scenes/starlight-photo.webp" alt="" aria-hidden="true">
+          <div class="hero-text">
+            <h1 id="page-title">알림</h1>
+            <p>가격·RSI·추세선 돌파 같은 조건을 걸어 두면, ECONOVA 화면을 열어 둔 동안 1분마다 확인해 알려 드려요.</p>
+          </div>
+          <span class="hero-brand" data-hero-logo aria-hidden="true"></span>
+        </section>
+
+        <div class="alerts-grid">
+          <section class="panel" aria-labelledby="rules-title">
+            <div class="panel-head">
+              <h2 class="panel-title" id="rules-title">걸어 둔 알림</h2>
+              <span class="panel-meta" id="rules-count"></span>
+              <button class="btn primary sm" id="add-btn" type="button" style="margin-left:auto">+ 알림 추가</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table alerts-table">
+                <thead>
+                  <tr>
+                    <th scope="col">종목</th>
+                    <th scope="col">조건</th>
+                    <th scope="col" class="hide-sm">상태</th>
+                    <th scope="col"><span class="sr-only">관리</span></th>
+                  </tr>
+                </thead>
+                <tbody id="rules"></tbody>
+              </table>
+            </div>
+            <div class="alerts-foot">
+              <button class="btn ghost sm" id="check-now" type="button">지금 확인</button>
+              <button class="btn ghost sm" id="notify-permission" type="button" hidden>브라우저 알림 받기</button>
+              <span class="xs muted" id="check-status" aria-live="polite"></span>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="inbox-title">
+            <div class="panel-head">
+              <h2 class="panel-title" id="inbox-title">울린 알림</h2>
+              <button class="btn ghost sm" id="clear-inbox" type="button" style="margin-left:auto">모두 지우기</button>
+            </div>
+            <ul class="inbox-list" id="inbox"></ul>
+          </section>
+        </div>
+
+        <p class="xs muted" style="margin-top:16px">알림 조건과 울린 알림은 이 브라우저에 저장돼요. 조건 확인은 ECONOVA 화면이 열려 있을 때만 이뤄지며, 화면을 닫아 두면 다음에 열 때 확인해요.</p>
+
+        <dialog class="modal alert-modal" id="add-dialog" aria-labelledby="add-title">
+          <form class="form" id="add-form" novalidate>
+            <h2 class="modal-title" id="add-title">알림 추가</h2>
+            <div class="field">
+              <label for="add-stock">종목</label>
+              <div id="add-picker"></div>
+            </div>
+            <div class="field">
+              <label for="add-type">조건</label>
+              <select class="input" id="add-type"></select>
+            </div>
+            <div class="field" id="add-value-field">
+              <label for="add-value" id="add-value-label">값</label>
+              <input class="input" id="add-value" inputmode="decimal" autocomplete="off">
+            </div>
+            <label class="checkbox"><input type="checkbox" id="add-repeat"> 조건을 만족할 때마다 알림 (하루 한 번)</label>
+            <p class="alert" id="add-message" role="alert" hidden></p>
+            <div class="modal-actions">
+              <button class="btn ghost" type="button" id="add-cancel">취소</button>
+              <button class="btn primary" type="submit">추가</button>
+            </div>
+          </form>
+        </dialog>
+      </main>
+      <footer id="footer"></footer>
+    </div>
+  </div>
+</body>
+</html>

@@ -5,7 +5,10 @@ import { api, getStatus } from "../core/api.js";
 import { getSupabase, getUser, koreanError } from "../core/auth.js";
 import { $, el, icon } from "../core/dom.js";
 import { initShell } from "../core/shell.js";
-import { showMessage, showToast } from "../core/ui.js";
+import { renderBriefing } from "../components/news-briefing.js";
+import { renderOutlook } from "../components/ai-insights.js";
+import { attachThumbnails, openNewsPreview, previewOnClick } from "../components/news-preview.js";
+import { showMessage, showToast, skeletonItems } from "../core/ui.js";
 
 initShell();
 
@@ -49,11 +52,22 @@ function update(next) {
 
 // ----- 목록 -----
 
+/** 브리핑의 근거 기사를 누르면 목록에 있는 기사는 미리보기로 연다 */
+function openRef(ref) {
+  const item = state.items.find((n) => n.url && n.url === ref.url);
+  if (!item) return false;
+  openNewsPreview(item, { list: state.items, sourceLabel: state.source ?? "뉴스 검색" });
+  return true;
+}
+
 async function load() {
+  // 검색 중이 아니면 주제별 AI 브리핑을 함께 보여 준다
+  if (state.q) $("briefing").hidden = true;
+  else renderBriefing($("briefing"), { topic: state.topic, onRef: openRef });
   tabs.forEach((t) => t.setAttribute("aria-selected", String(!state.q && t.dataset.topic === state.topic)));
   const list = $("news");
   list.setAttribute("aria-busy", "true");
-  list.replaceChildren(el("li", { class: "empty" }, "불러오는 중…"));
+  list.replaceChildren(...skeletonItems(5));
   try {
     const query = state.q ? `q=${encodeURIComponent(state.q)}` : `topic=${state.topic}`;
     const data = await api(`/api/market-news?${query}`);
@@ -91,17 +105,28 @@ function render() {
     return;
   }
   list.replaceChildren(...state.items.map(newsItem));
+  // 언론사 공유용 사진을 찾아 썸네일을 채운다 (못 찾으면 아이콘 그대로)
+  attachThumbnails([...list.querySelectorAll(".news-thumb[data-url]")].map((thumb) => ({ url: thumb.dataset.url, thumb })));
 }
 
-function newsItem(n) {
+// 기사를 누르면 이 사이트 안에서 미리보기를 먼저 보여 준다 (원문은 미리보기의 "원문 보기"로)
+previewOnClick($("news"), (a) => state.items[Number(a.dataset.news)], () => ({
+  list: state.items,
+  sourceLabel: state.source ?? "뉴스 검색",
+}));
+
+function newsItem(n, index) {
   const saved = n.url && state.saved.has(n.url);
-  const title = n.url
-    ? el("a", { class: "news-title", href: n.url, target: "_blank", rel: "noopener noreferrer" }, n.title, el("span", { class: "sr-only" }, " (새 창)"))
-    : el("span", { class: "news-title" }, n.title);
+  // 링크는 원문 주소 그대로 두어 Ctrl+클릭·새 탭 열기는 원문으로 간다. 그냥 누르면 미리보기
+  const title = el("a", { class: "news-title", href: n.url ?? "#", "data-news": index }, n.title);
   return el(
     "li",
     { class: "news-item" },
-    el("span", { class: `news-thumb t-${n.topic ?? "all"}`, "aria-hidden": "true" }, icon(TOPIC_ICON[n.topic] ?? "news", 20)),
+    el(
+      "a",
+      { class: `news-thumb t-${n.topic ?? "all"}`, href: n.url ?? "#", "data-news": index, "data-url": n.url ?? null, tabindex: "-1", "aria-hidden": "true" },
+      icon(TOPIC_ICON[n.topic] ?? "news", 20),
+    ),
     el(
       "div",
       { class: "news-main" },
@@ -195,6 +220,8 @@ async function removeSaved(id, url) {
 const status = await getStatus();
 applyStatus(status);
 load();
+// AI 경제 동향·전망 (근거 기사가 목록에 있으면 미리보기로 연다)
+renderOutlook($("outlook"), { onRef: openRef });
 if (state.canSave) loadSaved();
 
 function applyStatus(s) {
@@ -204,7 +231,8 @@ function applyStatus(s) {
     note.textContent = "지금 보이는 뉴스는 화면 확인용 예시예요. 서버 .env에 네이버 뉴스 검색 API 키를 넣으면 실제 기사로 바뀌어요.";
   } else if (s?.marketNewsLabel) {
     // 네이버 검색 결과임을 밝힌다 (검색 API 이용 조건)
-    $("source-note").textContent = `기사 목록은 ${s.marketNewsLabel} 결과예요. 제목을 누르면 언론사 원문으로 이동해요.`;
+    $("source-note").textContent = `기사 목록은 ${s.marketNewsLabel} 결과예요. 기사를 누르면 요약을 먼저 보여 주고, 전체 기사는 "원문 보기"로 언론사 사이트에서 읽어요.`;
+    state.source = s.marketNewsLabel;
   }
   if (s && !s.marketNewsCached) {
     $("refresh-note").textContent = "화면을 열거나 주제를 바꿀 때마다 새로 가져와요. (검색 결과는 서버에 보관하지 않아요)";

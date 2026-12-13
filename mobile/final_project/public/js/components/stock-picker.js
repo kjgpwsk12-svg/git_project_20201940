@@ -118,7 +118,9 @@ export function createStockPicker(container, { id, initialId = null, placeholder
     } else if (event.key === "Enter") {
       event.preventDefault(); // 종목을 고르는 Enter로 글이 등록되지 않게
       if (results[active]) choose(symbolId(results[active].symbol));
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !options.hidden) {
+      // 목록만 닫는다 (대화상자 안이면 대화상자까지 닫히지 않게)
+      event.preventDefault();
       event.stopPropagation();
       close();
     }
@@ -133,6 +135,13 @@ export function createStockPicker(container, { id, initialId = null, placeholder
       input.value = "";
       close();
       paintSelected();
+    },
+    /** 코드에서 종목을 고른다 (onChange도 부른다) */
+    set: (value) => {
+      if (!parseSymbolId(value)) return;
+      input.value = "";
+      close();
+      choose(value);
     },
   };
 }

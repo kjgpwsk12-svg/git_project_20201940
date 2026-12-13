@@ -11,14 +11,16 @@
   <link rel="preload" href="/vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/pages.css">
+  <link rel="stylesheet" href="/css/board.css">
+  <link rel="stylesheet" href="/css/tools.css">
   <script defer src="/vendor/supabase.js"></script>
   <script type="module" src="/js/pages/stock.js"></script>
 </head>
 <body>
   <div class="app">
-    <aside id="sidebar"></aside>
+    <aside id="sidebar" class="sidebar"></aside>
     <div class="app-main">
-      <header id="topbar"></header>
+      <header id="topbar" class="topbar"></header>
       <main id="main" class="content">
         <p class="alert error" id="stock-error" role="alert" hidden></p>
 
@@ -30,7 +32,11 @@
               <div>
                 <p class="quote-id" id="quote-id"></p>
                 <h1 class="quote-name" id="quote-name"></h1>
-                <button class="btn outline sm star-btn quote-watch" id="watch-toggle" type="button" aria-pressed="false"></button>
+                <div class="quote-actions">
+                  <button class="btn outline sm star-btn quote-watch" id="watch-toggle" type="button" aria-pressed="false"></button>
+                  <button class="btn outline sm quote-watch" id="alert-open" type="button" aria-haspopup="dialog"></button>
+                  <a class="btn outline sm quote-watch" id="paper-link" href="/paper">모의 투자</a>
+                </div>
               </div>
             </div>
             <div class="quote-right">
@@ -38,6 +44,7 @@
                 <p class="quote-price"><strong class="price" id="quote-price"></strong></p>
                 <p id="quote-change"></p>
                 <p class="xs muted" id="quote-time"></p>
+                <p class="xs muted live-status" id="live-status" aria-live="off"></p>
               </div>
             </div>
             <span class="hero-brand" data-hero-logo aria-hidden="true"></span>
@@ -54,15 +61,57 @@
                   <span><span class="legend-mark down">▼</span> 뉴스+하락</span>
                   <span><span class="legend-mark" style="color:var(--accent)">●</span> 뉴스 있음</span>
                 </p>
-                <div class="seg" role="group" aria-label="기간" id="range" style="margin-left:auto">
+                <div class="seg" role="group" aria-label="분석선" style="margin-left:auto">
+                  <button type="button" aria-pressed="false" id="trend-toggle" aria-controls="trend-panel">추세선</button>
+                  <button type="button" aria-pressed="false" id="forecast-toggle" aria-controls="forecast-note">예측선</button>
+                </div>
+                <div class="seg" role="group" aria-label="기간" id="range">
                   <button type="button" aria-pressed="false" data-range="1M">1개월</button>
                   <button type="button" aria-pressed="true" data-range="3M">3개월</button>
                   <button type="button" aria-pressed="false" data-range="6M">6개월</button>
                   <button type="button" aria-pressed="false" data-range="ALL">전체</button>
                 </div>
               </div>
+              <div class="chart-tools">
+                <span class="chart-tools-label">보조 지표</span>
+                <div class="seg" role="group" aria-label="보조 지표" id="indicator-toggles">
+                  <button type="button" aria-pressed="false" data-ind="ma">이동평균</button>
+                  <button type="button" aria-pressed="false" data-ind="bollinger">볼린저</button>
+                  <button type="button" aria-pressed="false" data-ind="rsi">RSI</button>
+                  <button type="button" aria-pressed="false" data-ind="macd">MACD</button>
+                  <button type="button" aria-pressed="false" data-ind="volume">매물대·거래량</button>
+                </div>
+                <p class="chart-tools-legend" id="indicator-legend" aria-live="polite"></p>
+              </div>
               <div class="chart-box" id="chart" role="img"
                 aria-label="일봉 차트. 표시된 날짜를 누르면 그날의 뉴스를 볼 수 있습니다. 아래 목록으로도 선택할 수 있습니다."></div>
+              <div class="forecast-panel" id="trend-panel" hidden>
+                <div class="forecast-controls">
+                  <div class="seg" role="group" aria-label="추세선 기간" id="trend-period">
+                    <button type="button" aria-pressed="true" data-period="auto">자동</button>
+                    <button type="button" aria-pressed="false" data-period="40">단기 40일</button>
+                    <button type="button" aria-pressed="false" data-period="80">중기 80일</button>
+                    <button type="button" aria-pressed="false" data-period="160">장기 160일</button>
+                  </div>
+                </div>
+                <div id="trend-body" aria-live="polite"></div>
+              </div>
+              <div class="forecast-panel" id="forecast-note" hidden>
+                <div class="forecast-controls">
+                  <div class="seg" role="group" aria-label="예측 기간" id="forecast-horizon">
+                    <button type="button" aria-pressed="false" data-horizon="5">1주</button>
+                    <button type="button" aria-pressed="true" data-horizon="20">1개월</button>
+                    <button type="button" aria-pressed="false" data-horizon="60">3개월</button>
+                  </div>
+                  <div class="seg" role="group" aria-label="표시할 확률 범위" id="forecast-band">
+                    <button type="button" aria-pressed="false" data-band="50">50%</button>
+                    <button type="button" aria-pressed="true" data-band="80">80%</button>
+                    <button type="button" aria-pressed="false" data-band="90">90%</button>
+                    <button type="button" aria-pressed="false" data-band="all">전체</button>
+                  </div>
+                </div>
+                <div id="forecast-body" aria-live="polite"></div>
+              </div>
               <div class="moves">
                 <h3 class="moves-title">뉴스와 함께 크게 움직인 날 (±3%)</h3>
                 <ul class="chips" id="moves"></ul>
@@ -74,6 +123,7 @@
                 <h2 class="panel-title" id="news-title">관련 뉴스</h2>
                 <button class="btn ghost sm" id="news-reset" type="button" hidden style="margin-left:auto">최신 뉴스</button>
               </div>
+              <section class="ai-card in-panel" id="stock-ai" aria-label="AI 종목 뉴스 요약" hidden></section>
               <p class="day-info num" id="day-info" hidden></p>
               <div class="news-scroll" aria-live="polite"><ul class="news-list" id="news"></ul></div>
             </section>
@@ -100,8 +150,72 @@
             </section>
           </div>
 
+          <div class="analysis-grid">
+            <section class="panel" aria-labelledby="signals-title">
+              <div class="panel-head">
+                <h2 class="panel-title" id="signals-title">지금 이 종목 상태</h2>
+                <p class="signal-tally" id="signal-tally"></p>
+              </div>
+              <ul class="signal-list" id="signals"></ul>
+              <p class="signal-note">여러 지표를 한 줄씩 풀어 쓴 참고 정보예요. 매수·매도 추천이 아니에요.</p>
+            </section>
+            <section class="panel" aria-labelledby="risk-title">
+              <div class="panel-head"><h2 class="panel-title" id="risk-title">위험도</h2></div>
+              <dl class="info-list" id="risk"></dl>
+            </section>
+          </div>
+
+          <section class="panel review-panel" id="review-panel" aria-labelledby="review-title" hidden>
+            <div class="panel-head">
+              <h2 class="panel-title" id="review-title">내 매매 복기</h2>
+              <div class="seg" role="group" aria-label="복기할 거래" id="review-source">
+                <button type="button" aria-pressed="true" data-source="all">전체</button>
+                <button type="button" aria-pressed="false" data-source="real">실제 거래</button>
+                <button type="button" aria-pressed="false" data-source="paper">모의 투자</button>
+              </div>
+            </div>
+            <div id="review-body"></div>
+          </section>
+
+          <section class="panel compare-panel" aria-labelledby="compare-title">
+            <div class="panel-head">
+              <h2 class="panel-title" id="compare-title">다른 종목과 비교</h2>
+              <p class="xs muted">같은 날을 100으로 맞춘 수익률이에요. 최대 4개까지 더할 수 있어요.</p>
+            </div>
+            <div class="compare-tools">
+              <label class="sr-only" for="compare-stock">비교할 종목</label>
+              <div id="compare-picker" class="compare-picker"></div>
+              <ul class="chips" id="compare-chips" aria-label="비교 중인 종목"></ul>
+            </div>
+            <div class="compare-chart" id="compare-chart" role="img" aria-label="종목별 수익률 비교 차트"></div>
+            <div class="table-wrap"><table class="table compare-table" id="compare-table"></table></div>
+          </section>
+
           <p class="xs muted" id="stock-source" style="margin-top:16px"></p>
         </div>
+
+        <dialog class="modal alert-modal" id="alert-dialog" aria-labelledby="alert-title">
+          <form class="form" id="alert-form" method="dialog" novalidate>
+            <h2 class="modal-title" id="alert-title">알림 설정</h2>
+            <ul class="alert-rules" id="alert-list" aria-label="이 종목에 걸어 둔 알림"></ul>
+            <div class="field">
+              <label for="alert-type">조건</label>
+              <select class="input" id="alert-type"></select>
+            </div>
+            <div class="field" id="alert-value-field">
+              <label for="alert-value" id="alert-value-label">값</label>
+              <input class="input" id="alert-value" inputmode="decimal" autocomplete="off" aria-describedby="alert-value-hint">
+              <p class="hint" id="alert-value-hint"></p>
+            </div>
+            <label class="checkbox"><input type="checkbox" id="alert-repeat"> 조건을 만족할 때마다 알림 (하루 한 번)</label>
+            <p class="alert" id="alert-message" role="alert" hidden></p>
+            <p class="xs muted">알림은 이 브라우저에 저장되고, ECONOVA 화면이 열려 있는 동안 1분마다 확인해요. <button class="link-btn" type="button" id="notify-permission" hidden>브라우저 알림 받기</button></p>
+            <div class="modal-actions">
+              <button class="btn ghost" type="button" id="alert-close">닫기</button>
+              <button class="btn primary" type="submit" id="alert-add">알림 추가</button>
+            </div>
+          </form>
+        </dialog>
       </main>
       <footer id="footer"></footer>
     </div>

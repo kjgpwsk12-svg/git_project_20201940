@@ -4,11 +4,11 @@ import { clearCache, cached } from "../server/cache.js";
 import { demoCandles, demoNews, recentWeekdays } from "../server/demo-data.js";
 import { createMarketService } from "../server/market.js";
 import { createIndicatorsProvider, parseEcosRates, parseFredObservations, summarize, toYoY } from "../server/providers/indicators.js";
-import { cleanText, naverNewsEndpoint } from "../server/providers/news.js";
+import { cleanText, createNaverNewsProvider, naverNewsEndpoint } from "../server/providers/news.js";
 import { formatIndicatorChange, formatIndicatorValue } from "../shared/indicator-format.js";
 import { assignNewsToTradingDays, buildNewsMarkers } from "../shared/news-markers.js";
 import { formatChange, formatPercent, formatPrice } from "../shared/format.js";
-import { marketStatus } from "../shared/market-hours.js";
+import { describeSessionChange, marketStatus, nextSessionChange } from "../shared/market-hours.js";
 import { parseSymbolId, searchCatalog, symbolId } from "../shared/symbols.js";
 
 describe("종목 ID", () => {
@@ -112,6 +112,19 @@ describe("장 운영 상태", () => {
     assert.equal(marketStatus("KR", new Date("2026-10-11T10:00:00+09:00")).label, "장 마감");
   });
 
+  it("다음 개장·마감까지 남은 시간", () => {
+    const kr = (iso) => describeSessionChange(nextSessionChange("KR", new Date(iso)));
+    assert.equal(kr("2026-10-12T10:00:00+09:00"), "마감까지 5시간 30분");
+    assert.equal(kr("2026-10-12T08:25:00+09:00"), "개장까지 35분");
+    // 월요일 장 마감 뒤 → 화요일 09:00까지 17시간 30분
+    assert.equal(kr("2026-10-12T15:30:00+09:00"), "개장까지 17시간 30분");
+    // 금요일 장 마감 뒤·토요일 → 월요일 개장
+    assert.equal(kr("2026-10-16T16:00:00+09:00"), "월요일 개장");
+    assert.equal(kr("2026-10-17T12:00:00+09:00"), "월요일 개장");
+    // 미국: 서울 기준 화요일 23:00 = 뉴욕 화요일 10:00(서머타임) → 마감까지 6시간
+    assert.equal(describeSessionChange(nextSessionChange("US", new Date("2026-10-13T23:00:00+09:00"))), "마감까지 6시간 0분");
+  });
+
   it("미국: 뉴욕 시간 기준 (서머타임 반영)", () => {
     // 2026-10-12 09:30 EDT = 13:30 UTC
     assert.equal(marketStatus("US", new Date("2026-10-12T13:30:00Z")).state, "open");
@@ -122,6 +135,34 @@ describe("장 운영 상태", () => {
 });
 
 describe("네이버 뉴스 접속 정보", () => {
+  it("HUB(종량제)는 하루 호출 상한을 넘으면 부르지 않고, 서울 날짜가 바뀌면 다시 센다", async () => {
+    const hub = { NAVER_HUB_CLIENT_ID: "c", NAVER_HUB_CLIENT_SECRET: "d" };
+    assert.equal(naverNewsEndpoint(hub).dailyLimit, 300);
+    assert.equal(naverNewsEndpoint({ ...hub, NAVER_HUB_DAILY_LIMIT: "0" }).dailyLimit, 0);
+    assert.equal(naverNewsEndpoint({ ...hub, NAVER_HUB_DAILY_LIMIT: "abc" }).dailyLimit, 300);
+    assert.equal(naverNewsEndpoint({ NAVER_CLIENT_ID: "a", NAVER_CLIENT_SECRET: "b" }).dailyLimit, undefined);
+
+    let calls = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return { ok: true, json: async () => ({ items: [] }) };
+    };
+    try {
+      let clock = new Date("2026-11-27T14:00:00Z"); // 서울 11/27 23시
+      const provider = createNaverNewsProvider({ ...naverNewsEndpoint(hub), dailyLimit: 2 }, () => clock);
+      await provider.getMarketNews();
+      await provider.getMarketNews();
+      await assert.rejects(provider.getMarketNews(), /한도\(2회\)/);
+      assert.equal(calls, 2);
+      clock = new Date("2026-11-27T15:00:00Z"); // 서울 11/28 0시
+      await provider.getMarketNews();
+      assert.equal(calls, 3);
+      assert.deepEqual(provider.usage(), { day: "2026-11-28", count: 1, limit: 2 });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
   it("HUB 키가 있으면 HUB, 아니면 개발자센터, 둘 다 없으면 null", () => {
     assert.equal(naverNewsEndpoint({}), null);
     assert.match(naverNewsEndpoint({ NAVER_CLIENT_ID: "a", NAVER_CLIENT_SECRET: "b" }).url, /openapi\.naver\.com/);
@@ -208,5 +249,44 @@ describe("경제 지표 자료 읽기 (공식 API)", () => {
     assert.ok(list.filter((i) => i.id !== "KRRATE").every((i) => !i.error));
     // 모든 요청은 공식 API 주소로만 간다
     assert.ok(calls.every((u) => u.startsWith("https://api.stlouisfed.org/fred/series/observations")));
+  });
+});
+
+describe("Yahoo Finance 시세", async () => {
+  const { parseYahooChart, quoteFromChart, yahooSymbol } = await import("../server/providers/yahoo.js");
+  const body = (overrides = {}) => ({
+    chart: {
+      result: [
+        {
+          meta: { gmtoffset: 32400, regularMarketPrice: 110, regularMarketTime: Date.parse("2026-11-27T06:00:00Z") / 1000, regularMarketVolume: 500, ...overrides },
+          // 서울 11/25, 11/26, 11/27 (UTC 0시 = 서울 9시)
+          timestamp: [Date.parse("2026-11-25T00:00:00Z") / 1000, Date.parse("2026-11-26T00:00:00Z") / 1000, Date.parse("2026-11-26T00:00:00Z") / 1000 + 60, Date.parse("2026-11-27T00:00:00Z") / 1000],
+          indicators: { quote: [{ open: [90, 98, 99, 101], high: [95, 101, 102, 112], low: [89, 97, 97, 100], close: [94, 100, 100, null], volume: [10, 20, 21, 30] }] },
+        },
+      ],
+    },
+  });
+
+  it("종목 기호: 코스피 .KS, 코스닥 .KQ, 미국 BRK/B → BRK-B", () => {
+    assert.equal(yahooSymbol({ market: "KR", code: "005930" }), "005930.KS");
+    assert.equal(yahooSymbol({ market: "KR", code: "247540" }), "247540.KQ");
+    assert.equal(yahooSymbol({ market: "US", exchange: "NYS", code: "BRK/B" }), "BRK-B");
+  });
+
+  it("일봉: 현지 날짜로 바꾸고, 같은 날은 뒤의 값, 값이 빠진 날은 버린다", () => {
+    const { candles } = parseYahooChart(body());
+    assert.deepEqual(candles.map((c) => [c.date, c.close, c.volume]), [["2026-11-25", 94, 10], ["2026-11-26", 100, 21]]);
+    assert.throws(() => parseYahooChart({ chart: { result: null, error: { description: "No data found" } } }), /No data found/);
+  });
+
+  it("현재가: 오늘(거래일) 이전 봉의 종가와 비교한다", () => {
+    const q = quoteFromChart(parseYahooChart(body()));
+    assert.deepEqual([q.price, q.change, q.changePercent, q.volume, q.tradeDate], [110, 10, 10, 500, "2026-11-27"]);
+  });
+
+  it("MARKET_PROVIDER=yahoo면 Yahoo, KIS 키가 있으면 KIS가 먼저", () => {
+    assert.equal(createMarketService({ MARKET_PROVIDER: "yahoo" }).status().marketLabel, "Yahoo Finance");
+    assert.equal(createMarketService({ MARKET_PROVIDER: "yahoo", KIS_APP_KEY: "a", KIS_APP_SECRET: "b" }).status().marketLabel, "한국투자증권");
+    assert.equal(createMarketService({}).status().marketLabel, "데모 데이터");
   });
 });

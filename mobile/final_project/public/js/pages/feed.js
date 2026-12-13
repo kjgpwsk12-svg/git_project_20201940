@@ -7,7 +7,7 @@ import { POST_COLUMNS, afterCursor, authorName, avatar, followButton, followingI
 import { $, el } from "../core/dom.js";
 import { onSubmit, validateFields } from "../core/form.js";
 import { initShell } from "../core/shell.js";
-import { showMessage } from "../core/ui.js";
+import { showMessage, skeletonItems } from "../core/ui.js";
 
 initShell();
 
@@ -56,7 +56,7 @@ function selectTab(next) {
 async function load(reset) {
   if (reset) {
     cursor = null;
-    listEl.replaceChildren(el("p", { class: "empty panel" }, "불러오는 중…"));
+    listEl.replaceChildren(...skeletonItems(3, "div", "panel"));
   }
   const moreBtn = $("more-btn");
   moreBtn.disabled = true;

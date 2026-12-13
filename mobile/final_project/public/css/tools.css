@@ -1,0 +1,103 @@
+/* 투자 도구: 종목 페이지의 알림·매매 복기·실시간 표시, 종목 찾기, 모의 투자, 알림 화면 */
+
+/* ----- 공통 ----- */
+/* 거래 구분 배지 (portfolio.css와 같은 모양: 그 파일을 쓰지 않는 종목·모의 투자 화면용) */
+.tx-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.tx-badge.t-buy { background: var(--up-soft); color: var(--up); }
+.tx-badge.t-sell { background: var(--down-soft); color: var(--down); }
+.input.sm { height: 34px; padding: 0 10px; font-size: 13px; }
+.link-btn { padding: 0; color: var(--accent-strong); font: inherit; text-decoration: underline; }
+.table td.empty { padding: 28px 20px; color: var(--muted); text-align: center; white-space: normal; }
+
+/* ----- 종목 페이지 ----- */
+.quote-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.quote-main .quote-actions .quote-watch { margin: 0; }
+.live-status { margin-top: 2px; }
+.live-status:empty { display: none; }
+
+.alert-modal { width: min(460px, calc(100vw - 24px)); }
+.alert-modal .form { display: grid; gap: 14px; }
+.alert-rules { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.alert-rules li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--panel-2); font-size: 13px; }
+.alert-rules li > span { display: grid; flex: 1; min-width: 0; }
+.alert-rules li small { color: var(--muted); font-size: 11.5px; }
+.alert-rules li.off { opacity: 0.6; }
+.alert-rules li.empty { justify-content: center; color: var(--muted); background: transparent; }
+
+.review-panel { margin-top: 18px; }
+.review-panel .panel-head { flex-wrap: wrap; gap: 8px; }
+.review-panel .panel-head .seg { margin-left: auto; }
+#review-body { padding: 0 20px 16px; }
+.review-notes { margin-top: 4px; }
+.trade-buy { color: #f59e0b; } /* 차트의 매수 표시와 같은 색 */
+.trade-sell { color: #a855f7; }
+.review-table td { vertical-align: top; }
+.review-src { margin-left: 6px; }
+.review-context { color: var(--text-2); font-size: 12.5px; white-space: normal; min-width: 220px; }
+.review-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.review-tag { padding: 1px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 11px; font-weight: 700; }
+#review-body .forecast-disclaimer { margin-top: 10px; }
+
+/* ----- 종목 찾기 ----- */
+.screener-filters { display: grid; gap: 14px; padding: 4px 20px 18px; }
+.preset-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.screener-more summary { cursor: pointer; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.screener-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 16px; margin-top: 12px; }
+.range-pair { display: flex; align-items: center; gap: 6px; }
+.range-pair .input { min-width: 0; flex: 1; }
+.screener-table tbody tr { cursor: pointer; }
+.screener-break { font-weight: 700; color: var(--text-2); }
+.screener-note { padding: 12px 20px 16px; }
+
+/* ----- 모의 투자 ----- */
+.paper-grid { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 18px; }
+.paper-form { display: grid; gap: 14px; padding: 4px 20px 18px; }
+.paper-quote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px; min-height: 28px; }
+.paper-price { font-size: 22px; }
+.qty-row { display: flex; align-items: center; gap: 6px; }
+.qty-row .input { flex: 1; min-width: 0; }
+.paper-estimate { min-height: 1.4em; margin: 0; color: var(--text-2); }
+.paper-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn.buy { background: var(--up); color: #fff; }
+.btn.sell { background: var(--down); color: #fff; }
+.btn.buy:hover, .btn.sell:hover { filter: brightness(1.08); }
+.paper-rate { display: block; font-size: 11.5px; }
+.paper-note { padding: 12px 20px 16px; }
+.paper-table tbody tr { cursor: default; }
+.paper-order .stock-selected { width: 100%; }
+
+/* ----- 알림 화면 ----- */
+.alerts-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.alerts-table tbody tr { cursor: default; }
+.alerts-table tr.is-off td { opacity: 0.55; }
+.alerts-table td { white-space: normal; }
+.alerts-actions { white-space: nowrap; }
+.alert-state { font-size: 12px; color: var(--muted); }
+.alert-state.on { color: var(--accent-strong); font-weight: 700; }
+.alerts-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.inbox-list { margin: 0; padding: 0 0 8px; list-style: none; max-height: 560px; overflow: auto; }
+.inbox-list li + li { border-top: 1px solid var(--line); }
+.inbox-list a { display: grid; gap: 2px; padding: 12px 20px; color: var(--text-2); font-size: 13px; }
+.inbox-list a:hover { background: var(--panel-2); }
+.inbox-list strong { color: var(--text); }
+.inbox-list small { color: var(--muted); font-size: 11.5px; }
+.inbox-list li.unread a { background: var(--accent-soft); }
+.inbox-list li.empty { padding: 28px 20px; color: var(--muted); text-align: center; font-size: 13px; }
+
+@media (max-width: 960px) {
+  .paper-grid, .alerts-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .review-panel .panel-head .seg { margin-left: 0; }
+  #review-body { padding: 0 16px 14px; }
+  .screener-filters { padding: 4px 16px 16px; }
+  .screener-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* 표 첫 열(종목)이 숫자 열에 밀려 이름이 잘리지 않게 */
+.screener-table td:first-child, .alerts-table td:first-child { min-width: 170px; }
+.paper-table .sym, .screener-table .sym { min-width: 150px; }
+.screener-panel { margin-top: 18px; }
+.alerts-mode { font-size: 12px; }
+.screener-table th .th-sort { min-height: 32px; }
+.screener-table th.right .th-sort { width: 100%; justify-content: flex-end; }

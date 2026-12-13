@@ -16,9 +16,9 @@
 </head>
 <body>
   <div class="app">
-    <aside id="sidebar"></aside>
+    <aside id="sidebar" class="sidebar"></aside>
     <div class="app-main">
-      <header id="topbar"></header>
+      <header id="topbar" class="topbar"></header>
       <main id="main" class="content">
         <section class="hero hero-photo hero-home" aria-labelledby="greeting">
           <div class="hero-text">
@@ -34,7 +34,7 @@
         <div class="home-grid">
           <section class="panel ink area-chart" aria-labelledby="chart-title">
             <div class="panel-head">
-              <h2 class="panel-title" id="chart-title">KOSPI 차트</h2>
+              <h2 class="panel-title" id="chart-title">코스피 차트</h2>
               <div class="chart-value">
                 <strong class="mono" id="chart-price">—</strong>
                 <span id="chart-change"></span>
@@ -49,6 +49,24 @@
               </div>
             </div>
             <div class="home-chart" id="chart" role="img" aria-label="코스피 일봉 차트"></div>
+            <div class="pulse" id="pulse">
+              <dl class="pulse-stats" id="pulse-stats" aria-label="선택한 기간의 코스피 요약"></dl>
+              <section class="pulse-movers" aria-labelledby="movers-title">
+                <div class="pulse-head">
+                  <h3 id="movers-title">오늘 많이 움직인 종목</h3>
+                  <div class="seg sm" role="group" aria-label="시장" id="movers-market">
+                    <button type="button" aria-pressed="true" data-market="KR">국내</button>
+                    <button type="button" aria-pressed="false" data-market="US">해외</button>
+                  </div>
+                </div>
+                <div class="pulse-breadth" id="breadth"></div>
+                <div class="pulse-lists">
+                  <ol class="pulse-list up" id="gainers" aria-label="많이 오른 종목"></ol>
+                  <ol class="pulse-list down" id="losers" aria-label="많이 내린 종목"></ol>
+                </div>
+                <p class="pulse-note" id="movers-note"></p>
+              </section>
+            </div>
           </section>
 
           <section class="panel area-indi" aria-labelledby="indi-title">
@@ -65,6 +83,7 @@
               <h2 class="panel-title" id="news-title">최신 뉴스</h2>
               <a class="more-link" href="/news">더보기</a>
             </div>
+            <section id="home-briefing" aria-label="AI 뉴스 브리핑" hidden></section>
             <ul class="news-list" id="market-news"></ul>
           </section>
 

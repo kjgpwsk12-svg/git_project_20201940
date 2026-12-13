@@ -6,7 +6,7 @@ import { api } from "../core/api.js";
 import { $, el, icon } from "../core/dom.js";
 import { everyVisible, fetchQuotes } from "../core/quotes.js";
 import { initShell } from "../core/shell.js";
-import { changeText, fetchedText, showMessage, toggleWithToast } from "../core/ui.js";
+import { changeText, fetchedText, showMessage, skeletonItems, toggleWithToast } from "../core/ui.js";
 import {
   initWatchlist,
   isWatched,
@@ -184,7 +184,7 @@ function renderMovers() {
     .sort((a, b) => (moverDir === "up" ? b.q.changePercent - a.q.changePercent : a.q.changePercent - b.q.changePercent))
     .slice(0, 5);
   if (list.length === 0) {
-    $("movers").replaceChildren(el("li", { class: "empty" }, Object.keys(quotes).length ? "해당 종목이 없어요." : "불러오는 중…"));
+    $("movers").replaceChildren(...(Object.keys(quotes).length ? [el("li", { class: "empty" }, "해당 종목이 없어요.")] : skeletonItems(5)));
     return;
   }
   $("movers").replaceChildren(

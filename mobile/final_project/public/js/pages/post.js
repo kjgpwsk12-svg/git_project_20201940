@@ -5,7 +5,7 @@ import { getSupabase, getUser, koreanError } from "../core/auth.js";
 import { POST_COLUMNS, authorName, avatar, boardBadge, isEdited, openReportDialog, stockChip, timeEl } from "../core/community.js";
 import { $, el, fill, icon } from "../core/dom.js";
 import { onSubmit, validateFields } from "../core/form.js";
-import { initShell } from "../core/shell.js";
+import { initShell, setCurrentNav } from "../core/shell.js";
 import { showMessage, showToast } from "../core/ui.js";
 
 initShell();
@@ -37,8 +37,7 @@ async function init() {
   $("back-link").lastChild.textContent = isFeed ? " 커뮤니티" : ` ${boardLabel(post.board)} 게시판`;
   if (isFeed) {
     // 같은 글 화면을 쓰지만 피드 글이면 사이드 메뉴에서 커뮤니티를 표시한다
-    document.querySelector('.nav-item[href="/board"]')?.removeAttribute("aria-current");
-    document.querySelector('.nav-item[href="/feed"]')?.setAttribute("aria-current", "page");
+    setCurrentNav("/feed");
   }
   renderPost(post);
   setupReactions(post);
