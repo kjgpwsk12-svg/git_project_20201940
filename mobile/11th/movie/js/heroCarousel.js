@@ -9,7 +9,7 @@
 //   stats:   [{ label: "일 관객", value: "4.6만" }], // 수치 칸 (여러 개)
 //   rank:    1,                                      // 큰 순위 숫자 (없으면 null)
 //   href:    "#/kobis/20261807",                     // 상세 화면 주소
-//   poster:  { title, posterColors, posterUrl },     // 오른쪽 포스터용 정보
+//   poster:  { title, posterColors, posterUrl, backdropUrl }, // 오른쪽 포스터 + 배경 사진(있으면)
 //   compare: { id, title } 또는 null                 // 비교 담기 버튼용 정보
 // }
 
@@ -52,6 +52,10 @@ function createHeroSlide(item) {
 
   return createElement("div", { class: "hc-slide", style: { "--a": colorA, "--b": colorB } },
     createElement("div", { class: "hc-backdrop" }),                                        // 색상 배경
+    item.poster.backdropUrl && isSafeHttpUrl(item.poster.backdropUrl)                       // TMDB 배경 사진 (실패하면 색상 배경만)
+      ? createElement("img", { class: "hc-backdrop-img", attrs: { src: item.poster.backdropUrl, alt: "", loading: "lazy", draggable: "false" },
+          on: { error: (event) => event.target.remove() } })
+      : null,
     item.rank ? createElement("div", { class: "hc-watermark", text: String(item.rank), attrs: { "aria-hidden": "true" } }) : null, // 거대한 순위 글자
     createElement("div", { class: "hc-shade" }),                                          // 글자가 읽히도록 어둡게
     createElement("div", { class: "container hc-inner" },

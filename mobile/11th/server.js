@@ -29,6 +29,7 @@ function loadEnvFile() {
 }
 const ENV = loadEnvFile();
 const KOBIS_KEY = process.env.KOBIS_KEY || ENV.KOBIS_KEY || "";
+const TMDB_TOKEN = process.env.TMDB_TOKEN || ENV.TMDB_TOKEN || "";
 
 // ---------- KOBIS API 중계 설정 ----------
 const KOBIS_BASE = "http://www.kobis.or.kr/kobisopenapi/webservice/rest";
@@ -39,6 +40,25 @@ const API_ROUTES = {
   "/api/movie-info":       { path: "/movie/searchMovieInfo.json",               allowed: ["movieCd"], ttl: 24 * 60 * 60 * 1000 },
   "/api/movie-list":       { path: "/movie/searchMovieList.json",               allowed: ["movieNm", "openStartDt", "openEndDt", "itemPerPage", "curPage", "repNationCd"], ttl: 60 * 60 * 1000 }
 };
+
+// ---------- TMDB API 중계 설정 (포스터·배경·한국어 줄거리·스틸컷·예고편) ----------
+const TMDB_BASE = "https://api.themoviedb.org/3";
+// fixed: 항상 붙이는 파라미터 (한국어 결과). makePath: 브라우저 파라미터로 TMDB 경로를 만드는 함수 (null 이면 잘못된 요청)
+const TMDB_ROUTES = {
+  "/api/tmdb-search": {
+    makePath: () => "/search/movie",
+    allowed: ["query", "primary_release_year"],
+    fixed: { language: "ko-KR", region: "KR", include_adult: "false" },
+    ttl: 24 * 60 * 60 * 1000
+  },
+  "/api/tmdb-movie": {
+    makePath: (searchParams) => (/^\d{1,9}$/.test(searchParams.get("id") || "") ? `/movie/${searchParams.get("id")}` : null),
+    allowed: [],
+    // 한국어 정보 + 이미지(한국어·글자 없는 것·영어) + 예고편(한국어·영어)을 한 번에 받는다
+    fixed: { language: "ko-KR", append_to_response: "images,videos", include_image_language: "ko,null,en", include_video_language: "ko,en" },
+    ttl: 24 * 60 * 60 * 1000
+  }
+};
 const apiCache = new Map();   // 같은 요청을 반복하지 않도록 잠시 기억 (KOBIS 호출 한도 보호)
 
 // JSON 응답을 보내는 도우미
@@ -47,8 +67,42 @@ function sendJson(response, status, data) {
   response.end(JSON.stringify(data));
 }
 
+// /api/tmdb-... 요청을 TMDB 로 전달하고 결과를 돌려주는 함수 (토큰은 서버에서만 헤더로 붙인다)
+async function handleTmdbRequest(requestUrl, response) {
+  const route = TMDB_ROUTES[requestUrl.pathname];
+  if (!TMDB_TOKEN) return sendJson(response, 503, { error: "TMDB_TOKEN_MISSING" });
+  const tmdbPath = route.makePath(requestUrl.searchParams);
+  if (!tmdbPath) return sendJson(response, 400, { error: "BAD_PARAM" });
+
+  const params = new URLSearchParams(route.fixed);
+  for (const name of route.allowed) {
+    const value = requestUrl.searchParams.get(name);
+    if (value === null || value === "") continue;
+    if (value.length > 100) return sendJson(response, 400, { error: "BAD_PARAM" });
+    params.set(name, value);
+  }
+  const cacheKey = "tmdb:" + tmdbPath + "?" + params.toString();
+  const cached = apiCache.get(cacheKey);
+  if (cached && cached.expires > Date.now()) return sendJson(response, 200, cached.data);
+
+  try {
+    const upstream = await fetch(`${TMDB_BASE}${tmdbPath}?${params}`, {
+      headers: { Authorization: `Bearer ${TMDB_TOKEN}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (upstream.status === 404) return sendJson(response, 404, { error: "NOT_FOUND" });
+    if (!upstream.ok) return sendJson(response, 502, { error: "UPSTREAM_ERROR", status: upstream.status });
+    const data = await upstream.json();
+    apiCache.set(cacheKey, { data, expires: Date.now() + route.ttl });
+    sendJson(response, 200, data);
+  } catch (error) {
+    sendJson(response, 504, { error: "TIMEOUT" });
+  }
+}
+
 // /api/... 요청을 KOBIS 로 전달하고 결과를 돌려주는 함수
 async function handleApiRequest(requestUrl, response) {
+  if (TMDB_ROUTES[requestUrl.pathname]) return handleTmdbRequest(requestUrl, response);
   const route = API_ROUTES[requestUrl.pathname];
   if (!route) return sendJson(response, 404, { error: "NOT_FOUND" });
   if (!KOBIS_KEY) return sendJson(response, 503, { error: "KOBIS_KEY_MISSING" });   // 키가 설정되지 않음
@@ -133,4 +187,5 @@ http.createServer(handleRequest).listen(PORT, () => {
   console.log(`날씨 웹사이트 실행 중: http://localhost:${PORT}`);
   console.log(`영화 웹사이트 실행 중: http://localhost:${PORT}/movie/`);
   console.log(KOBIS_KEY ? "KOBIS API 키: 설정됨" : "KOBIS API 키: 없음 (.env 에 KOBIS_KEY=... 를 넣어 주세요)");
+  console.log(TMDB_TOKEN ? "TMDB 토큰: 설정됨" : "TMDB 토큰: 없음 (.env 에 TMDB_TOKEN=... 를 넣으면 포스터·줄거리가 나옵니다)");
 });

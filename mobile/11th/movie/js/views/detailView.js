@@ -172,18 +172,27 @@ function renderMovieDetail(container, movie, options = {}) {
     )
   );
   // 포스터 색상으로 상단 영역 뒤에 은은한 조명 효과를 준다
+  const backdrop = movie.backdropUrl && isSafeHttpUrl(movie.backdropUrl)
+    ? createElement("div", { class: "detail-backdrop", attrs: { "aria-hidden": "true" } },
+        createElement("img", { attrs: { src: movie.backdropUrl, alt: "" }, on: { error: (event) => event.target.remove() } }))
+    : null;
   container.appendChild(createElement("section", { class: "detail-top", style: { "--glow": movie.posterColors[0] } },
-    createElement("div", { class: "detail-poster" }, createPoster(movie)), info));
+    backdrop, createElement("div", { class: "detail-poster" }, createPoster(movie)), info));
 
   // 박스오피스 수치 (KOBIS 영화이면서 순위 정보가 있을 때)
   if (movie.boxOffice) container.appendChild(buildBoxOfficePanel(movie.boxOffice));
 
-  // 줄거리 (KOBIS 는 줄거리를 제공하지 않으므로 안내 문구)
+  // 줄거리 (운영자 등록 줄거리 → 없으면 TMDB 한국어 줄거리)
   container.appendChild(createElement("section", { class: "panel" },
     createElement("h2", { text: "작품 소개" }),
+    movie.tagline ? createElement("p", { class: "tagline", text: `“${movie.tagline}”` }) : null,
     movie.synopsis
       ? createElement("p", { class: "synopsis", text: movie.synopsis })
-      : createElement("p", { class: "panel-note", text: "등록된 줄거리가 없어요. KOBIS 는 줄거리를 제공하지 않아, 운영자가 직접 등록해야 표시됩니다." })));
+      : createElement("p", { class: "panel-note", text: "등록된 줄거리가 없어요. TMDB 에도 한국어 줄거리가 없으면 운영자가 직접 등록해야 표시됩니다." }),
+    movie.synopsisSource ? createElement("p", { class: "source-note", text: `줄거리 출처: ${movie.synopsisSource}` }) : null));
+
+  // 스틸컷 (TMDB 에 있을 때만)
+  if (movie.stills && movie.stills.length > 0) container.appendChild(buildStillSection(movie));
 
   // 평점 / 작품평 / 관련 사이트: 넓은 화면에서는 2열
   container.appendChild(createElement("div", { class: "detail-columns" },
@@ -196,6 +205,17 @@ function renderMovieDetail(container, movie, options = {}) {
     if (related) container.appendChild(related);
   }
   return movie.title;
+}
+
+// 스틸컷 영역을 만드는 함수. 가로로 넘겨 보고, 누르면 원본 크기 사진을 새 탭으로 연다
+function buildStillSection(movie) {
+  const strip = createElement("div", { class: "still-strip" },
+    ...movie.stills.filter(isSafeHttpUrl).map((url, index) => createElement("a", {
+      class: "still", attrs: { href: url.replace(/\/t\/p\/w\d+\//, "/t/p/original/"), target: "_blank", rel: "noopener noreferrer", "aria-label": `스틸컷 ${index + 1} 크게 보기` }
+    }, createElement("img", { attrs: { src: url, alt: `${movie.title} 스틸컷 ${index + 1}`, loading: "lazy" }, on: { error: (event) => event.target.closest(".still").remove() } }))));
+  return createElement("section", { class: "panel" },
+    createElement("h2", { text: "스틸컷" }), strip,
+    createElement("p", { class: "source-note", text: "사진 출처: TMDB" }));
 }
 
 // 운영자 등록 영화 상세 화면 (라우터가 호출). 영화가 없으면 안내 화면

@@ -9,7 +9,7 @@ npm start
 브라우저에서 http://localhost:3000 을 엽니다. (Node.js 필요, 별도 설치 패키지 없음)
 
 ## 영화 사이트 (무비노트)
-http://localhost:3000/movie/ — 요구사항은 [movie/movie_prd.md](movie/movie_prd.md), 코드는 `movie/` 폴더 (html / css / js 분리, 운영자 PIN 데모값 `1234`).
+http://localhost:3000/movie/ — `.env`에 `KOBIS_KEY`(박스오피스)와 `TMDB_TOKEN`(포스터·스틸컷·한국어 줄거리·예고편·TMDB 평점)을 넣고 실행합니다. TMDB 연동 코드는 `movie/js/tmdbClient.js`. 요구사항은 [movie/movie_prd.md](movie/movie_prd.md), 코드는 `movie/` 폴더 (html / css / js 분리, 운영자 PIN 데모값 `1234`).
 
 ## 날씨 사이트 구조
 ```

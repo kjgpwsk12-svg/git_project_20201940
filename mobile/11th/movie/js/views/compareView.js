@@ -13,7 +13,7 @@ function getCompareRows() {
     { label: "스크린 수", value: (m) => (box(m) ? `${box(m).screens.toLocaleString("ko-KR")}개` : "-"), best: (m) => (box(m) ? box(m).screens : null) }
   ];
   // 출처별 평점 행을 설정된 출처 수만큼 추가
-  MOVIE_CONFIG.ratingSources.forEach((source) => {
+  [...MOVIE_CONFIG.ratingSources, MOVIE_CONFIG.tmdbRatingSource].forEach((source) => {
     const find = (m) => (m.ratings || []).find((rating) => rating.source === source);
     rows.push({ label: source, value: (m) => (find(m) ? formatScore(find(m).score) : "-"), best: (m) => (find(m) ? Number(find(m).score) : null) });
   });

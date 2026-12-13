@@ -1,6 +1,7 @@
 // KOBIS(영화진흥위원회) 데이터를 불러와 화면에서 쓰기 좋은 모양으로 바꾸는 파일.
 // 브라우저는 인증키를 모른다. 우리 서버(server.js)의 /api/... 주소만 호출한다.
-// → 다른 데이터 출처(TMDB 등)로 바꾸고 싶으면 이 파일의 함수들이 같은 모양의 결과를 돌려주도록 교체하면 된다.
+// 포스터·줄거리 등 KOBIS 에 없는 정보는 tmdbClient.js 가 덧붙인다.
+// → 다른 데이터 출처로 바꾸고 싶으면 이 파일의 함수들이 같은 모양의 결과를 돌려주도록 교체하면 된다.
 
 // 불러온 박스오피스 항목을 영화코드별로 기억해 두는 메모리 (상세/비교 화면에서 재사용)
 const kobisMemory = { entries: new Map() };
@@ -79,6 +80,7 @@ async function fetchBoxOffice(options) {
 
   const result = data.boxOfficeResult || {};
   const list = (result[period.listKey] || []).map(normalizeBoxOfficeEntry);
+  await attachTmdbImages(list);                                                // TMDB 포스터·배경 (실패해도 계속)
   list.forEach((entry) => kobisMemory.entries.set(entry.movieCd, entry));      // 기억해 두기
   // "20261115~20261115" → "2026.11.15" 또는 "2026.11.09 ~ 2026.11.15"
   const [from, to] = String(result.showRange || "").split("~").map(kobisDateToText);
@@ -125,11 +127,12 @@ async function fetchUpcomingMovies(daysAhead = 60) {
   const responses = await Promise.all(years.map((year) =>
     callKobisApi("movie-list", { openStartDt: year, openEndDt: year, itemPerPage: "100" })));
   const list = responses.flatMap((data) => (data.movieListResult && data.movieListResult.movieList) || []).map(normalizeMovieListItem);
-  return list
+  const upcoming = list
     .filter((movie) => movie.type === "장편" && movie.openDate > today && movie.openDate <= limit)   // 장편 + 기간 내 개봉
     .filter((movie) => !movie.genres.includes("성인물(에로)"))
     .sort((a, b) => a.openDate.localeCompare(b.openDate))
     .slice(0, 14);
+  return attachTmdbImages(upcoming);                                            // TMDB 포스터 (실패해도 계속)
 }
 
 // 영화 제목으로 검색하는 함수
@@ -137,7 +140,8 @@ async function searchKobisMovies(keyword) {
   const data = await callKobisApi("movie-list", { movieNm: keyword, itemPerPage: "30" });
   const list = ((data.movieListResult && data.movieListResult.movieList) || []).map(normalizeMovieListItem);
   // 개봉일이 있는 작품을 먼저, 그 안에서는 최신순
-  return list.sort((a, b) => b.openDate.localeCompare(a.openDate));
+  list.sort((a, b) => b.openDate.localeCompare(a.openDate));
+  return attachTmdbImages(list);                                                // TMDB 포스터 (실패해도 계속)
 }
 
 // ---------- 영화 상세 ----------
@@ -209,5 +213,7 @@ async function getKobisMovie(movieCd) {
     if (managed.synopsis) movie.synopsis = managed.synopsis;
     if (managed.posterUrl) movie.posterUrl = managed.posterUrl;
   }
+  // TMDB 포스터·한국어 줄거리·스틸컷·예고편·평점을 덧붙인다 (실패해도 KOBIS 정보만으로 표시)
+  try { await enrichMovieWithTmdb(movie, info.prdtYear); } catch (error) { /* 무시 */ }
   return movie;
 }

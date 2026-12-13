@@ -317,3 +317,16 @@ textarea.text-input { resize: vertical; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .reveal { opacity: 1; transform: none; }
 }
+
+/* ---------- TMDB 연동: 상세 배경 사진 / 스틸컷 / 출처 표시 ---------- */
+.detail-backdrop { position: absolute; inset: -40px -24px auto; height: 420px; z-index: -2; overflow: hidden; pointer-events: none;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent); -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent); }
+.detail-backdrop img { width: 100%; height: 100%; object-fit: cover; filter: blur(2px); opacity: 0.45; }
+.tagline { color: var(--sub); font-style: italic; margin-bottom: 10px; }
+.source-note { color: var(--sub); font-size: 12px; margin-top: 10px; }
+.still-strip { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+.still { flex: 0 0 min(78%, 360px); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; scroll-snap-align: start; background: rgba(255, 255, 255, 0.06); }
+.still img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.3s; }
+.still:hover img { transform: scale(1.04); }
+.tmdb-credit { margin-top: 6px; font-size: 12px; opacity: 0.75; }
+.tmdb-credit a { color: inherit; }

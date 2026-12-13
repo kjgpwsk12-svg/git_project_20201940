@@ -32,12 +32,93 @@ function formatTemperature(value) {
 
 // ---------- 안내 메시지 ----------
 
-// 안내 메시지를 보여주는 함수 (isError가 true면 빨간 스타일)
-function showMessage(text, isError = false) {
+// 안내 메시지를 보여주는 함수
+// kind: "loading"(돌아가는 표시) / "error"(빨간색) / "info"(파란색) / 생략(노란색)
+function showMessage(text, kind = "") {
   const box = byId("message");
   box.textContent = text;
-  box.classList.toggle("error", isError);
+  box.className = `message ${kind}`.trim();
   box.hidden = false;
+}
+
+// ---------- 애니메이션 도우미 ----------
+
+// 움직임 줄이기 설정을 켠 사용자인지 확인하는 함수
+function prefersReducedMotion() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+// 숫자가 이전 값에서 목표 값까지 부드럽게 올라가거나 내려가는 효과 (format: 숫자 → 글자)
+function animateNumber(element, to, format, duration = 900) {
+  if (to === null || to === undefined || isNaN(to)) { element.textContent = format(to); return; }
+  const from = Number(element.dataset.value ?? to - Math.sign(to || 1) * Math.min(Math.abs(to), 15));
+  element.dataset.value = to;
+  if (prefersReducedMotion()) { element.textContent = format(to); return; }
+  const start = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);                 // 끝에서 천천히 멈춘다
+    element.textContent = format(from + (to - from) * eased);
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// 0 ~ 1 사이 무작위 수를 min ~ max 범위로 바꾸는 함수
+function randomBetween(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+// 무작위 CSS 변수를 가진 장면 조각(span)을 count 개 만드는 함수
+function createSceneParts(className, count, makeVars) {
+  return Array.from({ length: count }, (_, i) => {
+    const part = createElement("span", className);
+    Object.entries(makeVars(i)).forEach(([name, value]) => part.style.setProperty(name, value));
+    return part;
+  });
+}
+
+// 구름 count 개를 만드는 함수 (투명도 opacity)
+function createClouds(count, opacity) {
+  return createSceneParts("scene-cloud", count, (i) => ({
+    "--top": `${randomBetween(-5, 55)}%`, "--w": `${randomBetween(120, 240)}px`, "--o": String(opacity * randomBetween(0.6, 1)),
+    "--dur": `${randomBetween(38, 70)}s`, "--delay": `${-randomBetween(0, 60)}s`
+  }));
+}
+
+// 날씨 테마에 맞는 움직이는 배경 장면을 대표 카드 뒤에 그리는 함수
+// 새 날씨 장면을 추가하려면 아래 목록에 한 줄 추가
+const WEATHER_SCENES = {
+  "theme-clear":  () => [createElement("span", "scene-rays"), createElement("span", "scene-sun"), ...createClouds(2, 0.35)],
+  "theme-cloudy": () => createClouds(6, 0.5),
+  "theme-rain":   () => [...createClouds(3, 0.3), ...createRain(70)],
+  "theme-storm":  () => [...createClouds(4, 0.25), ...createRain(110), createElement("span", "scene-flash")],
+  "theme-snow":   () => [...createClouds(2, 0.35), ...createSceneParts("scene-flake", 60, () => ({
+    "--x": `${randomBetween(0, 100)}%`, "--size": `${randomBetween(3, 8)}px`, "--dur": `${randomBetween(6, 13)}s`, "--delay": `${-randomBetween(0, 13)}s`
+  }))],
+  "theme-fog":    () => createSceneParts("scene-fog", 4, (i) => ({ "--top": `${10 + i * 22}%`, "--dur": `${randomBetween(9, 16)}s` })),
+  "theme-night":  () => [createElement("span", "scene-moon"), createElement("span", "scene-shooting"), ...createSceneParts("scene-star", 45, () => ({
+    "--x": `${randomBetween(0, 100)}%`, "--y": `${randomBetween(0, 85)}%`, "--size": `${randomBetween(1.5, 3.5)}px`,
+    "--dur": `${randomBetween(2, 5)}s`, "--delay": `${-randomBetween(0, 5)}s`
+  }))]
+};
+
+// 빗줄기 count 개를 만드는 함수
+function createRain(count) {
+  return createSceneParts("scene-drop", count, () => ({
+    "--x": `${randomBetween(0, 110)}%`, "--len": `${randomBetween(14, 26)}px`,
+    "--dur": `${randomBetween(0.55, 1)}s`, "--delay": `${-randomBetween(0, 1)}s`
+  }));
+}
+
+// 장면을 그리는 함수 (같은 테마면 다시 그리지 않아 움직임이 끊기지 않는다)
+function renderWeatherScene(theme) {
+  const scene = byId("weather-scene");
+  if (scene.dataset.theme === theme) return;
+  scene.dataset.theme = theme;
+  clearElement(scene);
+  const build = WEATHER_SCENES[theme];
+  if (build) build().forEach((part) => scene.appendChild(part));
 }
 
 // 안내 메시지를 숨기는 함수
@@ -64,21 +145,28 @@ function renderHero(place, weather) {
   byId("place-name").textContent = place.name;
   byId("place-sub").textContent = place.description || "";
   byId("weather-icon").textContent = desc.icon;
-  byId("temperature").textContent = formatTemperature(current.temperature);
+  animateNumber(byId("temperature"), current.temperature, formatTemperature);   // 숫자가 올라가는 효과
   byId("weather-text").textContent = `${desc.text} · 체감 ${formatTemperature(current.feelsLike)}`;
   byId("today-range").textContent =
     `오늘 최고 ${formatTemperature(today.tempMax)} / 최저 ${formatTemperature(today.tempMin)}`;
 
   // 날씨에 맞는 배경 테마 적용 (기존 theme-* 클래스는 제거 후 새로 추가)
+  const theme = findWeatherTheme(current.weatherCode, current.isDay);
   const hero = byId("hero");
-  hero.className = `hero panel-hero ${findWeatherTheme(current.weatherCode, current.isDay)}`;
+  hero.className = `hero panel-hero ${theme}`;
+  document.body.dataset.theme = theme;          // 페이지 배경 빛 번짐 색도 날씨에 맞춘다
+  renderWeatherScene(theme);                    // 해·구름·비·눈·별 움직이는 배경
 }
 
 // 생활 조언 목록을 표시하는 함수
 function renderAdvice(adviceTexts) {
   const list = byId("advice-list");
   clearElement(list);
-  adviceTexts.forEach((text) => list.appendChild(createElement("li", "", text)));
+  adviceTexts.forEach((text, i) => {
+    const item = createElement("li", "", text);
+    item.style.setProperty("--i", i);           // 차례로 나타나는 순서
+    list.appendChild(item);
+  });
 }
 
 // ---------- 세부 날씨 타일 ----------
@@ -126,8 +214,9 @@ function buildHighlightTiles(weather) {
 function renderHighlights(weather) {
   const grid = byId("highlight-grid");
   clearElement(grid);
-  buildHighlightTiles(weather).forEach((tile) => {
+  buildHighlightTiles(weather).forEach((tile, i) => {
     const box = createElement("div", "tile");
+    box.style.setProperty("--i", i);
     box.appendChild(createElement("div", "tile-label", tile.label));
     box.appendChild(createElement("div", "tile-value", tile.value));
     box.appendChild(createElement("div", "tile-note", tile.note));
@@ -167,27 +256,44 @@ function renderTemperatureChart(hourlyList) {
 
   const svg = createSvgElement("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "시간대별 기온 그래프" });
 
-  // 1) 강수확률 막대 (아래쪽에 반투명 파란색)
+  // 기온 선 아래를 채우는 그라데이션 정의
+  const defs = createSvgElement("defs", {});
+  const gradient = createSvgElement("linearGradient", { id: "temp-area-gradient", x1: 0, y1: 0, x2: 0, y2: 1 });
+  gradient.appendChild(createSvgElement("stop", { offset: "0%", "stop-color": "#f07a3c", "stop-opacity": 0.35 }));
+  gradient.appendChild(createSvgElement("stop", { offset: "100%", "stop-color": "#f07a3c", "stop-opacity": 0 }));
+  defs.appendChild(gradient);
+  svg.appendChild(defs);
+
+  // 1) 강수확률 막대 (아래쪽에 반투명 파란색, 아래에서 자라난다)
   hourlyList.forEach((hour, i) => {
     const barHeight = ((hour.rainChance ?? 0) / 100) * plotHeight * 0.6;
-    svg.appendChild(createSvgElement("rect", {
+    const bar = createSvgElement("rect", {
       x: xOf(i) - 8, y: padTop + plotHeight - barHeight, width: 16, height: barHeight,
-      rx: 3, fill: "#2a7de1", opacity: 0.35
-    }));
+      rx: 3, fill: "#2a7de1", opacity: 0.35, class: "chart-bar"
+    });
+    bar.style.setProperty("--i", i);
+    svg.appendChild(bar);
   });
 
-  // 2) 기온 선
+  // 2) 기온 선 + 선 아래 채움 (선은 왼쪽부터 그려진다. pathLength=1 로 길이를 1로 맞춰 CSS 로 그린다)
   const points = hourlyList.map((h, i) => `${xOf(i)},${yOf(h.temperature)}`).join(" ");
+  const bottom = padTop + plotHeight;
+  svg.appendChild(createSvgElement("polygon", {
+    points: `${xOf(0)},${bottom} ${points} ${xOf(hourlyList.length - 1)},${bottom}`, fill: "url(#temp-area-gradient)", class: "chart-area"
+  }));
   svg.appendChild(createSvgElement("polyline", {
-    points: points, fill: "none", stroke: "#e8743b", "stroke-width": 3,
-    "stroke-linejoin": "round", "stroke-linecap": "round"
+    points: points, fill: "none", stroke: "#f07a3c", "stroke-width": 3,
+    "stroke-linejoin": "round", "stroke-linecap": "round", pathLength: 1, class: "chart-line"
   }));
 
   // 3) 점, 기온 숫자(3시간마다), 시간 라벨(3시간마다)
   hourlyList.forEach((hour, i) => {
-    svg.appendChild(createSvgElement("circle", { cx: xOf(i), cy: yOf(hour.temperature), r: 3.5, fill: "#e8743b" }));
+    const dot = createSvgElement("circle", { cx: xOf(i), cy: yOf(hour.temperature), r: 3.5, fill: "#f07a3c", class: "chart-dot" });
+    dot.style.setProperty("--i", i);
+    svg.appendChild(dot);
     if (i % 3 === 0) {
       const tempLabel = createSvgElement("text", { x: xOf(i), y: yOf(hour.temperature) - 10, "text-anchor": "middle", class: "chart-temp-text" });
+      tempLabel.style.setProperty("--i", i);
       tempLabel.textContent = formatTemperature(hour.temperature);
       svg.appendChild(tempLabel);
 
@@ -208,7 +314,8 @@ function renderHourlyForecast(hourlyList) {
   clearElement(list);
   hourlyList.forEach((hour, i) => {
     const desc = findWeatherDescription(hour.weatherCode);
-    const item = createElement("li");
+    const item = createElement("li", i === 0 ? "now" : "");
+    item.style.setProperty("--i", i);
     item.appendChild(createElement("div", "h-time", i === 0 ? "지금" : `${hour.hour}시`));
     item.appendChild(createElement("div", "h-icon", desc.icon));
     item.appendChild(createElement("div", "h-temp", formatTemperature(hour.temperature)));
@@ -233,6 +340,7 @@ function renderDailyForecast(dailyList) {
   dailyList.forEach((day, i) => {
     const desc = findWeatherDescription(day.weatherCode);
     const item = createElement("li");
+    item.style.setProperty("--i", i);
     item.appendChild(createElement("span", "d-day", i === 0 ? "오늘" : `${day.weekday}요일`));
     item.appendChild(createElement("span", "d-icon", desc.icon));
     item.appendChild(createElement("span", "d-text", desc.text));
@@ -245,6 +353,7 @@ function renderDailyForecast(dailyList) {
     const fill = createElement("span", "range-fill");
     fill.style.left = `${((day.tempMin - weekMin) / span) * 100}%`;
     fill.style.right = `${((weekMax - day.tempMax) / span) * 100}%`;
+    fill.style.setProperty("--i", i);
     bar.appendChild(fill);
     range.appendChild(bar);
     range.appendChild(createElement("span", "", formatTemperature(day.tempMax)));
@@ -276,15 +385,20 @@ function renderAirQuality(air) {
   }
   // 대표 지수와 단계
   const main = createElement("div", "air-main");
-  main.appendChild(createElement("span", "air-value", String(air.aqi)));
+  const value = createElement("span", "air-value", "0");
+  animateNumber(value, air.aqi, (n) => String(Math.round(n)));     // 숫자가 올라가는 효과
+  main.appendChild(value);
   main.appendChild(createElement("span", "air-label", findAirQualityLevel(air.aqi)));
   box.appendChild(main);
 
   // 단계 막대와 현재 위치 표시 (500을 최대로 보고, 300 이상은 끝에 표시)
   const bar = createElement("div", "air-bar");
   const marker = createElement("span", "air-marker");
-  marker.style.left = `calc(${Math.min(air.aqi, 300) / 300 * 100}% - 2px)`;
+  marker.style.left = "-3px";                                       // 왼쪽 끝에서 출발해 미끄러져 간다
   bar.appendChild(marker);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    marker.style.left = `calc(${Math.min(air.aqi, 300) / 300 * 100}% - 3px)`;
+  }));
   box.appendChild(bar);
 
   // 세부 오염물질 수치
@@ -312,10 +426,38 @@ function formatDaylength(sunrise, sunset) {
   return `낮 길이 ${Math.floor(diff / 60)}시간 ${diff % 60}분`;
 }
 
-// 일출/일몰 패널을 채우는 함수
-function renderSunTimes(today) {
+// "HH:MM" → 하루 중 몇 분째인지 계산하는 함수
+function toMinutesOfDay(text) {
+  return Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+}
+
+// 해가 지나가는 반원 궤도 그림을 만드는 함수 (nowText: 현재 시각 "HH:MM", 해가 지금 어디쯤인지 표시)
+function createSunArc(sunrise, sunset, nowText) {
+  const start = toMinutesOfDay(sunrise), end = toMinutesOfDay(sunset), now = toMinutesOfDay(nowText);
+  const progress = Math.max(0, Math.min(1, (now - start) / (end - start || 1)));   // 0(일출) ~ 1(일몰)
+  const width = 200, height = 80, radius = 90, cx = 100, cy = 85;
+  const pathText = `M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`;
+  const angle = Math.PI * (1 - progress);                                          // 왼쪽(π) → 오른쪽(0)
+  const svg = createSvgElement("svg", { viewBox: `0 0 ${width} ${height + 10}`, "aria-hidden": "true" });
+  svg.appendChild(createSvgElement("path", { d: pathText, class: "sun-arc-path" }));
+  if (progress > 0) {
+    // 지나온 궤도만 색칠: 진행한 만큼의 호를 따로 그린다
+    const endX = cx + radius * Math.cos(angle), endY = cy - radius * Math.sin(angle);
+    svg.appendChild(createSvgElement("path", { d: `M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${endX} ${endY}`, class: "sun-arc-done", pathLength: 1 }));
+  }
+  if (progress > 0 && progress < 1) {
+    svg.appendChild(createSvgElement("circle", { cx: cx + radius * Math.cos(angle), cy: cy - radius * Math.sin(angle), r: 8, class: "sun-ball" }));
+  }
+  const arc = createElement("div", "sun-arc");
+  arc.appendChild(svg);
+  return arc;
+}
+
+// 일출/일몰 패널을 채우는 함수 (nowText: 그 장소의 현재 시각 "HH:MM")
+function renderSunTimes(today, nowText) {
   const box = byId("sun-box");
   clearElement(box);
+  if (nowText) box.appendChild(createSunArc(today.sunrise, today.sunset, nowText));
   const row = createElement("div", "sun-row");
   [
     { label: "🌅 일출", time: today.sunrise },
@@ -337,9 +479,13 @@ function renderSource(sourceName) {
   byId("source").textContent = `날씨 데이터 출처: ${sourceName} · 대기질은 미국 AQI 기준`;
 }
 
-// 대시보드 전체를 보이게 하는 함수
+// 대시보드 전체를 보이게 하는 함수 (새로 그릴 때마다 카드가 떠오르는 효과를 다시 재생)
 function showDashboard() {
-  byId("dashboard").hidden = false;
+  const dashboard = byId("dashboard");
+  dashboard.hidden = false;
+  dashboard.classList.remove("animate");
+  void dashboard.offsetWidth;                   // 브라우저가 변경을 반영하게 해 애니메이션을 처음부터 다시 시작
+  dashboard.classList.add("animate");
 }
 
 // ---------- 검색 / 최근 검색 ----------
@@ -348,8 +494,9 @@ function showDashboard() {
 function renderSearchResults(places, onSelect) {
   const list = byId("search-results");
   clearElement(list);
-  places.forEach((place) => {
+  places.forEach((place, i) => {
     const item = createElement("li", "", place.name + " ");
+    item.style.animation = `slide-in 0.3s ${i * 40}ms both`;
     item.appendChild(createElement("small", "", place.description)); // 지역 설명(동명 지역 구분용)
     item.addEventListener("click", () => onSelect(place));
     list.appendChild(item);

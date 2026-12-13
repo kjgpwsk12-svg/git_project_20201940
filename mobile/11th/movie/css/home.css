@@ -189,3 +189,7 @@
   .home-search { margin-top: 20px; }
   .filter-bar { gap: 0; }
 }
+
+/* TMDB 배경 사진: 색상 배경 위에 은은하게 겹친다 (글자는 .hc-shade 가 어둡게 받쳐 준다) */
+.hc-backdrop-img { position: absolute; inset: -6%; width: 112%; height: 112%; z-index: -3; object-fit: cover; opacity: 0.55; pointer-events: none; }
+.hc-slide.active .hc-backdrop-img { animation: kenburns 9s ease-out both; }
