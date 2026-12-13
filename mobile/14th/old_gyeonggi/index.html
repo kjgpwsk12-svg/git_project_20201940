@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>경기 관광 안내</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 상단 메뉴 -->
+  <nav class="nav" id="nav">
+    <div class="wrap nav-in">
+      <a class="logo" href="#top">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+        경기 여행
+      </a>
+      <div class="nav-links">
+        <a href="#regions">지역</a>
+        <a href="#tours">시티투어</a>
+        <a href="#explore">지도로 찾기</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- 히어로 -->
+  <header class="hero" id="top">
+    <div class="sun"></div>
+    <div class="cloud c1"></div>
+    <div class="cloud c2"></div>
+    <div class="cloud c3"></div>
+    <svg class="hills" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true">
+      <path class="h1" d="M0 200 C 200 120 360 140 520 190 S 860 120 1040 170 S 1320 140 1440 160 V320 H0Z"/>
+      <path class="h2" d="M0 240 C 180 200 320 230 500 250 S 820 200 1000 235 S 1300 215 1440 230 V320 H0Z"/>
+      <path class="h3" d="M0 280 C 240 260 420 290 720 280 S 1200 265 1440 285 V320 H0Z"/>
+    </svg>
+
+    <div class="wrap hero-in">
+      <p class="eyebrow reveal">GYEONGGI TRAVEL GUIDE</p>
+      <h1 class="reveal">가까워서 더 자주 떠나는<br><em>경기도 여행</em></h1>
+      <p class="lead reveal">관광지부터 하룻밤 묵을 곳, 시티투어 코스까지 한 번에 찾아보세요.</p>
+
+      <form class="hero-search reveal" id="heroSearch" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <input id="heroQ" type="search" placeholder="어디로 떠나볼까요? 예) 가평, 수원 화성, 풀빌라" aria-label="검색어">
+        <button type="submit">찾기</button>
+      </form>
+
+      <div class="chips reveal" id="heroChips" aria-label="인기 지역"></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- 숫자 요약 + 분류 -->
+    <section class="wrap cats" id="cats" aria-label="분류"></section>
+
+    <!-- 지역 -->
+    <section class="wrap section" id="regions">
+      <div class="sec-head reveal">
+        <h2>지역별로 떠나기</h2>
+        <p>볼거리와 묵을 곳이 많은 시·군부터 골라 보세요.</p>
+      </div>
+      <div class="regions" id="regionGrid"></div>
+    </section>
+
+    <!-- 시티투어 -->
+    <section class="section tours-sec" id="tours">
+      <div class="wrap">
+        <div class="sec-head reveal">
+          <h2>버스 타고 한 바퀴, 시티투어</h2>
+          <p>운전 걱정 없이 다녀오는 시·군별 시티투어 코스예요.</p>
+        </div>
+      </div>
+      <div class="carousel-wrap">
+        <button class="car-btn prev" type="button" aria-label="이전" data-dir="-1">‹</button>
+        <div class="carousel" id="carousel"></div>
+        <button class="car-btn next" type="button" aria-label="다음" data-dir="1">›</button>
+      </div>
+    </section>
+
+    <!-- 지도로 찾기 -->
+    <section class="wrap section" id="explore">
+      <div class="sec-head reveal">
+        <h2>지도로 찾기</h2>
+        <p>목록에서 고르면 지도가 그곳으로 날아가요.</p>
+      </div>
+
+      <div class="toolbar" id="toolbar">
+        <div class="tabs" id="tabs" role="tablist"></div>
+        <div class="filters">
+          <select id="sigun" aria-label="시·군"><option value="">경기도 전체</option></select>
+          <input id="q" type="search" placeholder="이름, 주소, 코스로 검색" aria-label="검색어">
+        </div>
+      </div>
+
+      <div class="layout">
+        <div class="map-box">
+          <div id="map" class="map" aria-label="지도"></div>
+        </div>
+        <div class="results">
+          <p class="count" id="count" aria-live="polite"></p>
+          <ul class="list" id="list"></ul>
+          <button class="more" id="more" type="button" hidden>더 보기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <svg class="foot-wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40 C 240 80 480 0 720 40 S 1200 80 1440 40 V80 H0Z"/></svg>
+    <div class="wrap foot-in">
+      <b>경기 여행</b>
+      <p>자료: 경기데이터드림 Open API (관광지 현황, 관광 숙박업체 현황, 관광 펜션업체 현황, 시군별 시티투어 운영 현황).
+        숙박·펜션은 영업중인 곳만 보여 줍니다.</p>
+      <p>지도 © OpenStreetMap 기여자 · Humanitarian OSM Team · Esri</p>
+    </div>
+  </footer>
+
+  <button class="to-top" id="toTop" type="button" aria-label="맨 위로">↑</button>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
