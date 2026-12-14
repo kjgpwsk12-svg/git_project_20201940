@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!--
+  index.html
+  역할: 화면 뼈대. 타이틀·세계 선택·새 세계 만들기 메뉴, 게임 HUD, 가방·일시정지·게임 오버 화면.
+  실행: VS Code Live Server로 연다. (더블클릭으로 열면 ES 모듈이 동작하지 않는다)
+  NOTE: 여기 id 는 src/ 의 getRequiredElement('...') 와 철자가 같아야 한다.
+-->
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voxel World</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌲</text></svg>">
+  <link rel="stylesheet" href="style.css">
+
+  <!-- importmap: 'three' 가 어느 주소인지 알려준다. main.js 보다 위에 있어야 하고 버전은 고정한다 -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- ===== 타이틀 메뉴 ===== -->
+  <div id="title-screen" class="menu-screen is-hidden">
+    <h1 class="game-logo">VOXEL WORLD</h1>
+    <p class="logo-tagline">블록으로 만드는 나만의 세계</p>
+    <div class="menu-buttons">
+      <button id="singleplayer-button" type="button" class="menu-button">싱글플레이</button>
+      <button id="howto-button" type="button" class="menu-button">조작 방법</button>
+    </div>
+    <ul id="howto-panel" class="control-list is-hidden">
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>Shift</kbd> 달리기</li>
+      <li><kbd>좌클릭</kbd>(누르고 있기) 캐기·공격 · <kbd>우클릭</kbd> 놓기·먹기(누르고 있기)·작업대/화로 열기</li>
+      <li><kbd>E</kbd> 가방(2×2 제작) · 작업대 우클릭(3×3 제작) · <kbd>Q</kbd> 버리기 · <kbd>1</kbd>~<kbd>9</kbd>/휠 선택</li>
+      <li><kbd>Space</kbd> 두 번 / <kbd>F</kbd> 비행(크리에이티브, <kbd>Space</kbd> 위 · <kbd>Shift</kbd> 아래) · <kbd>F5</kbd>/<kbd>V</kbd> 시점 변경 · <kbd>ESC</kbd> 일시정지</li>
+      <li>주민 우클릭: 대화·물물교환 · 화로: 위에 철광석, 아래에 석탄</li>
+    </ul>
+    <p class="menu-footer">수업 프로젝트 · 마인크래프트풍 복셀 게임</p>
+  </div>
+
+  <div id="world-select-screen" class="menu-screen is-hidden">
+    <h2 class="menu-title">세계 선택</h2>
+    <div id="world-list" class="world-list"></div>
+    <div class="menu-row">
+      <button id="play-world-button" type="button" class="menu-button">선택한 세계 플레이</button>
+      <button id="create-world-button" type="button" class="menu-button">새 세계 만들기</button>
+    </div>
+    <div class="menu-row">
+      <button id="delete-world-button" type="button" class="menu-button is-danger">삭제</button>
+      <button id="world-select-back" type="button" class="menu-button">취소</button>
+    </div>
+  </div>
+
+  <div id="create-world-screen" class="menu-screen is-hidden">
+    <h2 class="menu-title">새 세계 만들기</h2>
+    <div class="create-form">
+      <label class="form-field">세계 이름
+        <input id="world-name-input" type="text" maxlength="32" autocomplete="off">
+      </label>
+      <div class="form-field">게임 모드
+        <div id="create-mode-choices" class="choice-group">
+          <button type="button" data-mode="survival">서바이벌</button>
+          <button type="button" data-mode="creative">크리에이티브</button>
+        </div>
+      </div>
+      <div class="form-field">난이도
+        <div id="create-difficulty-choices" class="choice-group">
+          <button type="button" data-difficulty="peaceful">평화로움</button>
+          <button type="button" data-difficulty="easy">쉬움</button>
+          <button type="button" data-difficulty="normal">보통</button>
+          <button type="button" data-difficulty="hard">어려움</button>
+        </div>
+      </div>
+      <label class="form-field">세계 생성 시드 <small>(비워 두면 무작위 · 숫자나 글자)</small>
+        <input id="world-seed-input" type="text" maxlength="32" autocomplete="off" placeholder="예: 12345 또는 사과나무">
+      </label>
+    </div>
+    <div class="menu-row">
+      <button id="create-world-confirm" type="button" class="menu-button is-primary">새 세계 만들기</button>
+      <button id="create-world-cancel" type="button" class="menu-button">취소</button>
+    </div>
+  </div>
+
+  <div id="loading-screen" class="menu-screen loading-screen is-hidden">
+    <h2 class="menu-title">세계를 불러오는 중...</h2>
+    <p class="logo-tagline">지형을 만들고 있습니다</p>
+  </div>
+
+  <!-- ===== 게임 중 화면 위 정보 ===== -->
+  <div id="hud">
+    <div id="crosshair"></div>
+    <!-- 조준점 아래: 공격 게이지, 먹기 진행도 -->
+    <div id="attack-indicator"><div id="attack-fill"></div></div>
+    <div id="action-progress"><div></div></div>
+    <div id="position-info"></div>
+    <div id="toast"></div>
+    <div id="bottom-bar">
+      <div id="status-bars">
+        <div class="status-bar health-bar"><div id="health-fill" class="status-fill"></div><span id="health-text"></span></div>
+        <div id="armor-status" class="status-bar armor-bar is-hidden"><span id="armor-text"></span></div>
+        <div class="status-bar hunger-bar"><div id="hunger-fill" class="status-fill"></div><span id="hunger-text"></span></div>
+      </div>
+      <div id="selected-item-label"></div>
+      <div id="hotbar"></div>
+    </div>
+  </div>
+
+  <div id="damage-overlay"></div>
+
+  <!-- ===== 일시정지 메뉴 (ESC) ===== -->
+  <div id="pause-screen" class="overlay-screen is-hidden">
+    <h1 class="screen-title">일시정지</h1>
+    <p id="pause-world-name" class="screen-guide"></p>
+    <button id="resume-button" type="button" class="menu-button is-primary">게임으로 돌아가기</button>
+    <div class="settings-panel">
+      <div class="setting-row">
+        <span class="setting-label">모드</span>
+        <div id="mode-choices" class="choice-group">
+          <button type="button" data-mode="survival">서바이벌</button>
+          <button type="button" data-mode="creative">크리에이티브</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">난이도</span>
+        <div id="difficulty-choices" class="choice-group">
+          <button type="button" data-difficulty="peaceful">평화로움</button>
+          <button type="button" data-difficulty="easy">쉬움</button>
+          <button type="button" data-difficulty="normal">보통</button>
+          <button type="button" data-difficulty="hard">어려움</button>
+        </div>
+      </div>
+    </div>
+    <button id="quit-button" type="button" class="menu-button">저장 후 타이틀로</button>
+  </div>
+
+  <!-- ===== 가방·제작·화로 화면 (E / 작업대·화로 우클릭) ===== -->
+  <div id="inventory-screen" class="overlay-screen inventory-overlay is-hidden">
+    <div class="inventory-layout">
+      <!-- 왼쪽: 레시피 북 / 크리에이티브 아이템 목록 -->
+      <aside id="side-panel" class="game-panel side-panel">
+        <h2 id="side-title" class="panel-title">레시피 북</h2>
+        <p id="side-status" class="side-status"></p>
+        <div id="side-content" class="side-content"></div>
+      </aside>
+      <!-- 가운데: 위(갑옷·캐릭터·제작) + 가방 + 단축바 -->
+      <section class="game-panel inventory-panel">
+        <div class="panel-top">
+          <div id="armor-slots" class="armor-column"></div>
+          <div id="preview-box" class="preview-box"><canvas id="player-preview" width="150" height="200"></canvas></div>
+          <div class="station">
+            <h3 id="station-title" class="panel-label">제작</h3>
+            <div id="station-area"></div>
+          </div>
+        </div>
+        <div class="panel-row">
+          <h3 id="inventory-title" class="panel-label">가방</h3>
+          <button id="recipe-book-toggle" type="button" class="book-button" title="레시피 북 열기/닫기">📖 레시피 북</button>
+        </div>
+        <div id="main-slots" class="slot-grid"></div>
+        <div id="hotbar-slots" class="slot-grid hotbar-row"></div>
+        <p class="inventory-help">클릭: 집기·놓기 · 우클릭: 반 나누기·1개 놓기 · Shift+클릭: 빠른 이동 · 창 밖 클릭: 버리기 · E/ESC: 닫기</p>
+      </section>
+    </div>
+    <div id="cursor-stack" class="is-hidden"></div>
+  </div>
+
+  <!-- ESC 로 일시정지를 닫았을 때: 브라우저 보안상 클릭해야 마우스를 다시 잡을 수 있다 -->
+  <div id="resume-prompt" class="overlay-screen resume-prompt is-hidden">
+    <p class="screen-guide">화면을 클릭하면 게임이 이어집니다</p>
+    <p class="resume-note">브라우저 보안 규칙 때문에 마우스 잠금은 클릭으로만 다시 켤 수 있어요</p>
+  </div>
+
+  <!-- ===== 게임 오버 ===== -->
+  <div id="game-over-screen" class="overlay-screen is-hidden">
+    <h1 class="screen-title game-over-title">GAME OVER</h1>
+    <p id="game-over-message" class="screen-guide"></p>
+    <button id="restart-button" type="button" class="menu-button is-primary">다시 시작 (Enter)</button>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
