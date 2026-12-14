@@ -8,6 +8,7 @@ window.BUS_CONFIG = {
   REFRESH_SECONDS: 60,
   // 첫 화면의 바로가기 정류장 { id: "9자리 정류소 ID", name: "보여 줄 이름" }
   FEATURED_STATIONS: [
-    { id: "228000704", name: "생명과학대.산업대학" },
+    { id: "233000788", name: "장안대학 (36113)" },
+    { id: "233000833", name: "장안대학 건너편 (36111)" },
   ],
 };
