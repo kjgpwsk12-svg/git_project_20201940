@@ -9,7 +9,6 @@
     android:orientation="vertical"
     android:padding="20dp">
 
-    <!-- 1. 학년 선택 라디오 그룹 -->
     <RadioGroup
         android:id="@+id/radioGroupGrade"
         android:layout_width="match_parent"
@@ -36,7 +35,6 @@
             android:text="3학년" />
     </RadioGroup>
 
-    <!-- 2. 관심 과목 체크박스 (5개 과목 다중 선택) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -81,7 +79,6 @@
             android:text="인공지능" />
     </LinearLayout>
 
-    <!-- 3. 제출 버튼 및 결과 출력 텍스트 뷰 -->
     <Button
         android:id="@+id/btnSubmit"
         android:layout_width="wrap_content"
