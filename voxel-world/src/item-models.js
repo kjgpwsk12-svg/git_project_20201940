@@ -28,7 +28,13 @@ export const voxelItemMaterial = new THREE.MeshLambertMaterial({ vertexColors: t
 
 /** 이 아이템을 정육면체로 보여주는지 (블록 아이템) */
 export function isCubeItem(itemId) {
-  return getItem(itemId).blockId !== undefined;
+  // 그림 아이콘이 따로 있는 아이템(문·사다리·레드스톤 가루 등)은 납작한 입체로
+  if (getItem(itemId).iconTile || getItem(itemId).icon) {
+    return false;
+  }
+  const blockId = getItem(itemId).blockId;
+  // 꽃 같은 식물 블록은 정육면체가 아니라 그림(두께 있는 입체)으로 보여준다
+  return blockId !== undefined && !BLOCK_INFO[blockId].isCross;
 }
 
 /** 블록 아이템용: 면마다 아틀라스의 알맞은 칸을 가리키도록 UV 를 바꾼 정육면체 (크기 1) */

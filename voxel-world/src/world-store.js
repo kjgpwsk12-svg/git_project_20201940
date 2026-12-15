@@ -72,6 +72,10 @@ export function takeLaunchRequest() {
   }
 }
 
+// 세계 파일(내보내기) 형식 표시
+const EXPORT_FORMAT = 'voxel-world-save';
+const EXPORT_VERSION = 1;
+
 export class WorldStore {
   constructor() {
     const saved = loadJson(CONFIG.WORLDS_INDEX_KEY);
@@ -128,9 +132,10 @@ export class WorldStore {
 
   /**
    * 새 세계를 만든다.
-   * @param {{name: string, seed: number, mode: string, difficulty: string}} options
+   * @param {{name: string, seed: number, mode: string, difficulty: string, allowCommands?: boolean}} options
+   *   allowCommands: 게임 중 /gamemode · /difficulty 명령어를 쓸 수 있는지 (마인크래프트 "치트 허용")
    */
-  createWorld({ name, seed, mode, difficulty }) {
+  createWorld({ name, seed, mode, difficulty, allowCommands = false }) {
     const now = Date.now();
     const world = {
       id: `${now.toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
@@ -138,6 +143,7 @@ export class WorldStore {
       seed,
       mode,
       difficulty,
+      allowCommands: Boolean(allowCommands),
       createdAt: now,
       lastPlayedAt: null,
     };
@@ -153,6 +159,70 @@ export class WorldStore {
       Object.assign(world, changes);
       this.save();
     }
+  }
+
+  /**
+   * 세계 하나를 파일로 내보낼 데이터로 만든다. (세계 정보 + 블록 저장 + 플레이어 저장, 원본 문자열 그대로)
+   * @returns {object|null}
+   */
+  exportWorld(worldId) {
+    const world = this.getWorld(worldId);
+    if (!world) {
+      return null;
+    }
+    const keys = getWorldStorageKeys(worldId);
+    return {
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      exportedAt: new Date().toISOString(),
+      world: { name: world.name, seed: world.seed, mode: world.mode, difficulty: world.difficulty, allowCommands: Boolean(world.allowCommands) },
+      blocks: localStorage.getItem(keys.blocks),
+      player: localStorage.getItem(keys.player),
+    };
+  }
+
+  /**
+   * 내보낸 파일 데이터로 새 세계를 만든다. (같은 이름이 있어도 새 세계로 추가)
+   * @returns {object} 만든 세계 정보
+   * @throws {Error} 이 게임의 세계 파일이 아니면
+   */
+  importWorld(data) {
+    const meta = data?.world;
+    const isValid = data?.format === EXPORT_FORMAT && typeof meta?.name === 'string' && Number.isInteger(meta?.seed)
+      && (meta.mode === 'survival' || meta.mode === 'creative') && meta.difficulty in DIFFICULTY;
+    if (!isValid) {
+      throw new Error('Voxel World 세계 파일이 아닙니다');
+    }
+    const world = this.createWorld({ ...meta, name: `${meta.name} (가져옴)` });
+    const keys = getWorldStorageKeys(world.id);
+    try {
+      if (typeof data.blocks === 'string') {
+        localStorage.setItem(keys.blocks, data.blocks);
+      }
+      if (typeof data.player === 'string') {
+        localStorage.setItem(keys.player, data.player);
+      }
+    } catch (error) {
+      // 저장 공간이 모자라면 만든 세계를 되돌린다
+      this.deleteWorld(world.id);
+      throw new Error('브라우저 저장 공간이 부족해 가져오지 못했습니다');
+    }
+    return world;
+  }
+
+  /**
+   * 세계는 남기고 저장(바꾼 블록·가방·위치)만 지운다. 같은 시드로 처음 상태부터 다시 시작한다. (Part 8 저장 초기화)
+   * NOTE: 게임 중 R 키 초기화는 실수로 지워지는 일이 있어 사용자 요청으로 뺐고, 세계 선택 화면에서만 한다.
+   */
+  resetWorldSave(worldId) {
+    const keys = getWorldStorageKeys(worldId);
+    try {
+      localStorage.removeItem(keys.blocks);
+      localStorage.removeItem(keys.player);
+    } catch (error) {
+      console.error('세계 저장을 지우지 못했습니다:', error);
+    }
+    this.updateWorld(worldId, { lastPlayedAt: null });
   }
 
   /** 세계와 그 저장 데이터를 지운다. */

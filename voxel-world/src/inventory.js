@@ -4,19 +4,24 @@
  * 사용처: main.js, inventory-screen.js, item-drops.js
  * 의존: items.js
  *
- * 한 칸(stack) 형식: { itemId: 'planks', count: 12, durability?: 59 }  (빈칸은 null)
+ * 한 칸(stack) 형식: { itemId: 'planks', count: 12, durability?: 59, enchantments?: { efficiency: 2 } }  (빈칸은 null)
  */
 import { getItem, getMaxDurability, ARMOR_SLOTS } from './items.js';
+import { sanitizeEnchantments } from './enchantments.js';
 
 export const HOTBAR_SIZE = 9;
 export const SLOT_COUNT = 36;
 
-/** 새 칸을 만든다. 도구·갑옷은 내구도를 최대로 채운다. */
-export function createStack(itemId, count, durability) {
+/** 새 칸을 만든다. 도구·갑옷은 내구도를 최대로 채운다. 마법이 있으면 함께 붙인다. */
+export function createStack(itemId, count, durability, enchantments) {
   const maxDurability = getMaxDurability(itemId);
   const stack = { itemId, count };
   if (maxDurability > 0) {
     stack.durability = durability ?? maxDurability;
+  }
+  const validEnchantments = sanitizeEnchantments(enchantments, itemId);
+  if (validEnchantments) {
+    stack.enchantments = validEnchantments;
   }
   return stack;
 }
@@ -68,7 +73,7 @@ export class Inventory {
     for (let index = 0; index < SLOT_COUNT && remaining > 0; index++) {
       if (!this.slots[index]) {
         const moved = Math.min(remaining, item.maxStack);
-        this.slots[index] = createStack(stack.itemId, moved, stack.durability);
+        this.slots[index] = createStack(stack.itemId, moved, stack.durability, stack.enchantments);
         remaining -= moved;
       }
     }
@@ -148,6 +153,11 @@ export class Inventory {
     return this.armor.reduce((total, stack) => total + (stack ? getItem(stack.itemId).armor.armor : 0), 0);
   }
 
+  /** 입은 갑옷의 방어 강도 합 (다이아몬드 한 부위당 2) */
+  getArmorToughness() {
+    return this.armor.reduce((total, stack) => total + (stack ? getItem(stack.itemId).armor.toughness ?? 0 : 0), 0);
+  }
+
   /**
    * 피해를 받을 때 입은 갑옷마다 내구도를 줄인다. (마인크래프트: 피해 ÷ 4, 최소 1)
    * @returns {string[]} 부서진 갑옷 이름
@@ -193,7 +203,7 @@ export class Inventory {
       if (!stack || !getItem(stack.itemId) || !Number.isInteger(stack.count) || stack.count <= 0) {
         return null;
       }
-      return createStack(stack.itemId, Math.min(stack.count, getItem(stack.itemId).maxStack), stack.durability);
+      return createStack(stack.itemId, Math.min(stack.count, getItem(stack.itemId).maxStack), stack.durability, stack.enchantments);
     };
     this.slots = Array.from({ length: SLOT_COUNT }, (_, index) => toValidStack(data?.slots?.[index]));
     this.armor = ARMOR_SLOTS.map((slotName, index) => {

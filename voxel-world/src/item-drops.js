@@ -54,7 +54,7 @@ export class ItemDropSystem {
     const model = this.createModel(stack.itemId);
     this.scene.add(model);
     this.drops.push({
-      stack: createStack(stack.itemId, stack.count, stack.durability),
+      stack: createStack(stack.itemId, stack.count, stack.durability, stack.enchantments),
       body,
       model,
       ageSec: 0,

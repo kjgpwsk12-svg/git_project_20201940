@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { createRandom } from './noise.js';
+import { DYE_COLORS } from './config.js';
 
 // 텍스처 한 칸의 픽셀 크기
 export const TILE_SIZE_PX = 16;
@@ -16,6 +17,36 @@ const TILE_NAMES = [
   'planks', 'brick', 'sand', 'snow', 'leaves',
   'cobblestone', 'coal-ore', 'iron-ore', 'furnace-front', 'furnace-top', 'workbench-top', 'workbench-side',
   'farmland-top', 'wheat-0', 'wheat-1', 'wheat-2', 'wheat-3', 'workbench-front', 'furnace-side',
+  // 다이아몬드·바다 업데이트
+  'water', 'lava', 'diamond-ore', 'gold-ore', 'diamond-block', 'gold-block', 'gravel', 'glass',
+  'tall-grass', 'flower-red', 'flower-yellow', 'seagrass',
+  'coral-red', 'coral-yellow', 'coral-blue', 'coral-pink',
+  'cactus-side', 'cactus-top', 'chest-front', 'chest-side', 'chest-top',
+  // 생활·바이옴 업데이트
+  'storage-chest-top', 'storage-chest-side', 'storage-chest-front', 'bed-top', 'bed-side', 'torch',
+  'enchant-top', 'enchant-side', 'obsidian', 'ice',
+  'spruce-wood-side', 'spruce-wood-top', 'spruce-leaves', 'jungle-wood-side', 'jungle-wood-top', 'jungle-leaves',
+  'melon-side', 'melon-top', 'mycelium-top', 'mycelium-side', 'mushroom-cap', 'mushroom-stem', 'mushroom-small',
+  // 건축 업데이트
+  'door-lower', 'door-upper', 'door-icon', 'ladder',
+  // 색깔 업데이트: 16색 양털·색유리 + 수레국화
+  ...DYE_COLORS.map((dye) => `wool-${dye.id}`),
+  ...DYE_COLORS.map((dye) => `stained-glass-${dye.id}`),
+  'flower-blue',
+  // 레드스톤 업데이트
+  'redstone-ore', 'redstone-dust-off', 'redstone-dust-on', 'lever-handle', 'redstone-lamp-off', 'redstone-lamp-on',
+  'lever-icon', 'button-icon', 'plate-icon',
+  // 농사 업데이트
+  'carrot-0', 'carrot-1', 'carrot-2', 'carrot-3', 'potato-0', 'potato-1', 'potato-2', 'potato-3', 'sugar-cane',
+  // 거래 업데이트
+  'emerald-ore',
+  // 별무리 군도
+  'starstone', 'crystal-grass-top', 'crystal-grass-side', 'star-crystal', 'star-gate', 'star-gate-top',
+  // 네더
+  'netherrack', 'soul-sand', 'glowstone', 'quartz-ore', 'nether-brick', 'nether-portal',
+  'nether-wart-0', 'nether-wart-1', 'nether-wart-2', 'nether-wart-3', 'brewing-stand', 'brewing-stand-top',
+  // 별무리 군도 재료
+  'meteor-ore', 'meteor-ore-top', 'star-block', 'star-lantern',
 ];
 
 /** 텍스처 이름의 아틀라스 가로 위치(칸 번호) */
@@ -371,6 +402,430 @@ WHEAT_LOOKS.forEach((look, stageIndex) => {
   };
 });
 
+// 당근·감자 4단계: 잎이 무성해지고, 다 자라면 땅 위로 열매 끝이 보인다
+function paintRootCrop(pixels, random, stageIndex, leafColor, rootColor) {
+  pixels.fill(0);
+  const leafHeight = 3 + stageIndex * 3;
+  for (const stemX of [2, 6, 10, 13]) {
+    const height = leafHeight - Math.floor(random() * 2);
+    for (let step = 0; step < height; step++) {
+      const x = stemX + (step > height / 2 ? (step % 2 === 0 ? 1 : -1) : 0);
+      paintPixel(pixels, x, 15 - step, leafColor, 0.85 + random() * 0.3);
+      if (step > 1 && step % 3 === 0) {
+        paintPixel(pixels, x + 1, 15 - step, leafColor, 1.1);
+      }
+    }
+    if (stageIndex === 3) {
+      paintPixel(pixels, stemX, 15, rootColor, 1);
+      paintPixel(pixels, stemX + 1, 15, rootColor, 0.85);
+      paintPixel(pixels, stemX, 14, rootColor, 1.1);
+    }
+  }
+}
+for (let stageIndex = 0; stageIndex < 4; stageIndex++) {
+  PAINTERS[`carrot-${stageIndex}`] = (pixels, random) => paintRootCrop(pixels, random, stageIndex, 0x4fa83a, 0xf0862a);
+  PAINTERS[`potato-${stageIndex}`] = (pixels, random) => paintRootCrop(pixels, random, stageIndex, 0x3f9a3a, 0xc8a85a);
+}
+// 사탕수수: 마디가 있는 연두색 줄기 세 가닥
+PAINTERS['sugar-cane'] = (pixels, random) => {
+  pixels.fill(0);
+  for (const stemX of [3, 7, 11]) {
+    const offsetY = Math.floor(random() * 4);
+    for (let y = 0; y < TILE_SIZE_PX; y++) {
+      const isJoint = (y + offsetY) % 5 === 0;
+      paintPixel(pixels, stemX, y, isJoint ? 0x6a9a3a : 0x9ad86a, 1);
+      paintPixel(pixels, stemX + 1, y, isJoint ? 0x5a8a2a : 0x7ac04a, 1);
+    }
+    paintPixel(pixels, stemX + 2, 3 + offsetY, 0x6ab83a, 1);
+    paintPixel(pixels, stemX - 1, 9 + (offsetY % 3), 0x6ab83a, 1);
+  }
+};
+
+// ----- 다이아몬드·바다 업데이트 텍스처 -----
+
+// 물: 투명도는 재질에서 정하고, 여기서는 잔물결 무늬만 그린다
+PAINTERS.water = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x3f76e4, 0.05);
+  for (let i = 0; i < 7; i++) {
+    const startX = Math.floor(random() * 14);
+    const y = Math.floor(random() * 16);
+    for (let x = startX; x < startX + 3; x++) {
+      paintPixel(pixels, x, y, 0x6f9cf0, 1);
+    }
+  }
+};
+// 용암: 주황 바탕에 밝은 노란 덩어리와 어두운 껍질
+PAINTERS.lava = (pixels, random) => {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const wave = Math.sin(x * 0.8 + y * 0.5) + Math.sin(y * 1.1 - x * 0.3);
+      const color = wave > 1 ? 0xffd23a : wave < -1.2 ? 0xb8380f : 0xf07a1a;
+      paintPixel(pixels, x, y, color, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+};
+PAINTERS['diamond-ore'] = (pixels, random) => {
+  PAINTERS.stone(pixels, random);
+  paintOreClusters(pixels, random, 0x2fb8ad, 0xa8fff6);
+};
+PAINTERS['gold-ore'] = (pixels, random) => {
+  PAINTERS.stone(pixels, random);
+  paintOreClusters(pixels, random, 0xd8a820, 0xfff09a);
+};
+/** 반짝이는 보석·금속 블록: 테두리 + 대각선 빛 */
+function paintGemBlock(pixels, random, baseColor, lightColor, darkColor) {
+  fillSpeckled(pixels, random, baseColor, 0.04);
+  drawBorder(pixels, darkColor);
+  for (let i = 2; i < 8; i++) {
+    paintPixel(pixels, i, 9 - i, lightColor, 1);
+    paintPixel(pixels, i + 5, 14 - i, lightColor, 1);
+  }
+}
+PAINTERS['diamond-block'] = (pixels, random) => paintGemBlock(pixels, random, 0x62dcd0, 0xd8fffb, 0x2a9a90);
+PAINTERS['gold-block'] = (pixels, random) => paintGemBlock(pixels, random, 0xf2cf3a, 0xfff7c0, 0xb88a14);
+PAINTERS.gravel = (pixels, random) => {
+  const stones = [0x8a827c, 0x6e6864, 0xa39a92, 0x5c5653];
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      paintPixel(pixels, x, y, pickColor(random, stones), 1);
+    }
+  }
+};
+// 유리: 테두리와 반사선만 칠하고 안은 투명하게 비운다
+PAINTERS.glass = (pixels) => {
+  pixels.fill(0);
+  drawBorder(pixels, 0xd8eef2);
+  for (let i = 3; i < 7; i++) {
+    paintPixel(pixels, i, 9 - i, 0xffffff, 1);
+  }
+  paintPixel(pixels, 11, 12, 0xffffff, 1);
+  paintPixel(pixels, 12, 11, 0xffffff, 1);
+};
+/** 투명 배경 위에 아래에서 위로 휘어 올라가는 풀잎을 그린다. */
+function paintBlades(pixels, random, colors, bladeCount, maxHeight) {
+  pixels.fill(0);
+  for (let blade = 0; blade < bladeCount; blade++) {
+    let x = 1 + Math.floor(random() * 14);
+    const height = Math.floor(maxHeight * (0.5 + random() * 0.5));
+    for (let step = 0; step < height; step++) {
+      paintPixel(pixels, x, 15 - step, pickColor(random, colors), 1);
+      if (random() < 0.25) {
+        x = Math.max(0, Math.min(15, x + (random() < 0.5 ? 1 : -1)));
+      }
+    }
+  }
+}
+PAINTERS['tall-grass'] = (pixels, random) => paintBlades(pixels, random, [0x5fa83a, 0x6fbd45, 0x4f9431], 9, 13);
+PAINTERS.seagrass = (pixels, random) => paintBlades(pixels, random, [0x3f9a4a, 0x2f8a5a, 0x56b060], 6, 16);
+/** 꽃: 초록 줄기 + 잎 + 꽃잎 동그라미 + 가운데 */
+function paintFlower(pixels, petalColor, centerColor) {
+  pixels.fill(0);
+  for (let y = 7; y < 16; y++) {
+    paintPixel(pixels, 7, y, 0x3f8f34, 1);
+  }
+  paintPixel(pixels, 6, 11, 0x4fa33f, 1);
+  paintPixel(pixels, 5, 10, 0x4fa33f, 1);
+  paintPixel(pixels, 8, 12, 0x4fa33f, 1);
+  paintPixel(pixels, 9, 11, 0x4fa33f, 1);
+  for (const [offsetX, offsetY] of [[0, -2], [2, 0], [0, 2], [-2, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]) {
+    paintPixel(pixels, 7 + offsetX, 5 + offsetY, petalColor, 1);
+  }
+  paintPixel(pixels, 7, 5, centerColor, 1);
+}
+PAINTERS['flower-red'] = (pixels) => paintFlower(pixels, 0xd8342c, 0xf2d24a);
+PAINTERS['flower-yellow'] = (pixels) => paintFlower(pixels, 0xf2d24a, 0xd88a1a);
+PAINTERS['flower-blue'] = (pixels) => paintFlower(pixels, 0x4a6ae0, 0x2a3a9a);
+/** 산호: 구멍이 숭숭 뚫린 듯한 얼룩 */
+function paintCoral(pixels, random, baseColor) {
+  fillSpeckled(pixels, random, baseColor, 0.12);
+  for (let i = 0; i < 14; i++) {
+    const x = Math.floor(random() * 16);
+    const y = Math.floor(random() * 16);
+    paintPixel(pixels, x, y, baseColor, 0.6);
+    paintPixel(pixels, x + 1, y, baseColor, 1.25);
+  }
+}
+PAINTERS['coral-red'] = (pixels, random) => paintCoral(pixels, random, 0xe0483f);
+PAINTERS['coral-yellow'] = (pixels, random) => paintCoral(pixels, random, 0xf0cf3a);
+PAINTERS['coral-blue'] = (pixels, random) => paintCoral(pixels, random, 0x3f6fe0);
+PAINTERS['coral-pink'] = (pixels, random) => paintCoral(pixels, random, 0xf08ac0);
+PAINTERS['cactus-side'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x4f9a3a, 0.06);
+  // 세로 골과 가시
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (const x of [0, 5, 10, 15]) {
+      paintPixel(pixels, x, y, 0x356f28, 1);
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    paintPixel(pixels, 2 + Math.floor(random() * 3) * 5, Math.floor(random() * 16), 0xe8e4c8, 1);
+  }
+};
+PAINTERS['cactus-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x5fae45, 0.05);
+  drawBorder(pixels, 0x356f28);
+  paintPixel(pixels, 7, 7, 0x8fd06a, 1);
+  paintPixel(pixels, 8, 8, 0x8fd06a, 1);
+};
+/** 상자 몸통: 짙은 판자 + 철 테두리 */
+function paintChestBody(pixels, random) {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const isBand = x < 1 || x > 14 || y < 1 || y > 14;
+      const isSeam = y === 5;
+      paintPixel(pixels, x, y, isBand ? 0x4a3420 : isSeam ? 0x5a3d22 : 0x9a6a2a, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+}
+PAINTERS['chest-side'] = (pixels, random) => paintChestBody(pixels, random);
+PAINTERS['chest-top'] = (pixels, random) => {
+  paintChestBody(pixels, random);
+  for (let x = 1; x < 15; x++) {
+    paintPixel(pixels, x, 5, 0x9a6a2a, 1);
+  }
+};
+PAINTERS['chest-front'] = (pixels, random) => {
+  paintChestBody(pixels, random);
+  // 금 자물쇠
+  for (let y = 4; y <= 8; y++) {
+    for (let x = 6; x <= 9; x++) {
+      paintPixel(pixels, x, y, y === 7 && (x === 7 || x === 8) ? 0x5a4410 : 0xf2cf3a, 1);
+    }
+  }
+};
+
+// ===== 생활·바이옴 업데이트 텍스처 =====
+
+/** 이미 칠한 픽셀의 색에 배율을 곱한다. (같은 무늬로 색만 다른 나무·잎을 만든다) */
+function tintPixels(pixels, [redScale, greenScale, blueScale]) {
+  for (let index = 0; index < pixels.length; index += 4) {
+    pixels[index] = Math.min(255, pixels[index] * redScale);
+    pixels[index + 1] = Math.min(255, pixels[index + 1] * greenScale);
+    pixels[index + 2] = Math.min(255, pixels[index + 2] * blueScale);
+  }
+}
+/** 같은 그림을 그리고 색만 바꾸는 그리기 함수를 만든다. */
+function createTintedPainter(baseName, scale) {
+  return (pixels, random) => {
+    PAINTERS[baseName](pixels, random);
+    tintPixels(pixels, scale);
+  };
+}
+// 보관용 상자: 보물 상자보다 밝은 나무색 + 철 걸쇠
+PAINTERS['storage-chest-side'] = createTintedPainter('chest-side', [1.18, 1.12, 1.0]);
+PAINTERS['storage-chest-top'] = createTintedPainter('chest-top', [1.18, 1.12, 1.0]);
+PAINTERS['storage-chest-front'] = (pixels, random) => {
+  PAINTERS['storage-chest-side'](pixels, random);
+  for (let y = 4; y <= 8; y++) {
+    for (let x = 6; x <= 9; x++) {
+      paintPixel(pixels, x, y, y === 7 && (x === 7 || x === 8) ? 0x3a3a3a : 0xc8c8c8, 1);
+    }
+  }
+};
+// 침대: 위는 빨간 이불 + 흰 베개, 옆은 이불 아래 나무 틀
+PAINTERS['bed-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xc8342c, 0.06);
+  for (let y = 1; y < 5; y++) {
+    for (let x = 2; x < 14; x++) {
+      paintPixel(pixels, x, y, 0xf0ece4, 1 + (random() * 2 - 1) * 0.03);
+    }
+  }
+  for (let x = 0; x < TILE_SIZE_PX; x++) {
+    paintPixel(pixels, x, 6, 0xa0281f, 1);
+  }
+};
+PAINTERS['bed-side'] = (pixels, random) => {
+  PAINTERS.planks(pixels, random);
+  for (let y = 0; y < 7; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      paintPixel(pixels, x, y, 0xc8342c, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+  for (let y = 12; y < TILE_SIZE_PX; y++) {
+    for (const x of [2, 3, 12, 13]) {
+      paintPixel(pixels, x, y, 0x5c4228, 1);
+    }
+  }
+  for (let y = 12; y < TILE_SIZE_PX; y++) {
+    for (let x = 4; x < 12; x++) {
+      clearPixel(pixels, x, y);
+    }
+  }
+};
+// 횃불: 투명 배경에 나무 막대 + 위쪽 불꽃
+PAINTERS.torch = (pixels) => {
+  pixels.fill(0);
+  for (let y = 6; y < TILE_SIZE_PX; y++) {
+    paintPixel(pixels, 7, y, 0x7a5a32, 1);
+    paintPixel(pixels, 8, y, 0x5c4228, 1);
+  }
+  const flame = [[7, 3, 0xfff6c0], [8, 3, 0xffe08a], [7, 4, 0xffd04a], [8, 4, 0xffb030], [7, 5, 0xff8a1a], [8, 5, 0xffa020], [7, 2, 0xffe08a]];
+  for (const [x, y, color] of flame) {
+    paintPixel(pixels, x, y, color, 1);
+  }
+};
+PAINTERS.obsidian = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x1a1028, 0.15);
+  for (let i = 0; i < 8; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), 0x4a2a6a, 1);
+  }
+};
+// 마법 부여대: 흑요석 받침 + 빨간 천 + 다이아몬드 모서리 + 펼친 책
+PAINTERS['enchant-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x8a1f2a, 0.06);
+  drawBorder(pixels, 0x5fe3d6);
+  for (let y = 5; y < 11; y++) {
+    for (let x = 4; x < 12; x++) {
+      paintPixel(pixels, x, y, x === 7 || x === 8 ? 0x8a6a42 : 0xf0e8d0, 1);
+    }
+  }
+};
+PAINTERS['enchant-side'] = (pixels, random) => {
+  PAINTERS.obsidian(pixels, random);
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      paintPixel(pixels, x, y, 0x8a1f2a, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+  for (const x of [0, 15]) {
+    for (let y = 0; y < 4; y++) {
+      paintPixel(pixels, x, y, 0x5fe3d6, 1);
+    }
+  }
+};
+PAINTERS.ice = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x9cc8f4, 0.05);
+  for (let i = 2; i < 9; i++) {
+    paintPixel(pixels, i, 10 - i, 0xe0f2ff, 1);
+    paintPixel(pixels, i + 6, 15 - i, 0xe0f2ff, 1);
+  }
+};
+PAINTERS['spruce-wood-side'] = createTintedPainter('wood-side', [0.7, 0.62, 0.58]);
+PAINTERS['spruce-wood-top'] = createTintedPainter('wood-top', [0.8, 0.72, 0.66]);
+PAINTERS['spruce-leaves'] = createTintedPainter('leaves', [0.75, 0.85, 1.05]);
+PAINTERS['jungle-wood-side'] = createTintedPainter('wood-side', [1.15, 1.05, 0.8]);
+PAINTERS['jungle-wood-top'] = createTintedPainter('wood-top', [1.08, 1.0, 0.85]);
+PAINTERS['jungle-leaves'] = (pixels, random) => {
+  // 정글 잎은 더 빽빽하고 진하다 (틈이 적다)
+  const leafColors = [0x2f8a22, 0x3f9a2a, 0x4fae32, 0x287a1c];
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      if (random() < 0.08) {
+        clearPixel(pixels, x, y);
+      } else {
+        paintPixel(pixels, x, y, pickColor(random, leafColors), 1);
+      }
+    }
+  }
+};
+PAINTERS['melon-side'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x6aa83a, 0.06);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (const x of [1, 5, 9, 13]) {
+      paintPixel(pixels, x, y, 0x3f7a22, 1);
+    }
+  }
+};
+PAINTERS['melon-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x7ab84a, 0.06);
+  drawBorder(pixels, 0x3f7a22);
+  paintPixel(pixels, 7, 7, 0x8a6a3a, 1);
+};
+PAINTERS['mycelium-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x7a6a7e, 0.1);
+  for (let i = 0; i < 14; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), 0xa898a8, 1);
+  }
+};
+PAINTERS['mycelium-side'] = (pixels, random) => {
+  PAINTERS.dirt(pixels, random);
+  for (let x = 0; x < TILE_SIZE_PX; x++) {
+    const depth = 2 + Math.floor(random() * 3);
+    for (let y = 0; y < depth; y++) {
+      paintPixel(pixels, x, y, 0x7a6a7e, 1 + (random() * 2 - 1) * 0.1);
+    }
+  }
+};
+PAINTERS['mushroom-cap'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xc8342c, 0.06);
+  for (const [x, y] of [[3, 3], [10, 2], [6, 8], [12, 10], [2, 12], [8, 13]]) {
+    for (const [offsetX, offsetY] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      paintPixel(pixels, x + offsetX, y + offsetY, 0xf0ece4, 1);
+    }
+  }
+};
+PAINTERS['mushroom-stem'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xe8e0d0, 0.05);
+};
+PAINTERS['mushroom-small'] = (pixels) => {
+  pixels.fill(0);
+  for (let y = 9; y < TILE_SIZE_PX; y++) {
+    paintPixel(pixels, 7, y, 0xe8e0d0, 1);
+    paintPixel(pixels, 8, y, 0xd8d0c0, 1);
+  }
+  for (let y = 5; y < 9; y++) {
+    for (let x = 4 + (y === 5 ? 1 : 0); x < 12 - (y === 5 ? 1 : 0); x++) {
+      paintPixel(pixels, x, y, 0xc8342c, 1);
+    }
+  }
+  paintPixel(pixels, 6, 6, 0xf0ece4, 1);
+  paintPixel(pixels, 9, 7, 0xf0ece4, 1);
+};
+
+// ----- 건축 업데이트 -----
+/** 문짝: 판자 + 테두리. 윗칸에는 창문 두 개(투명) */
+function paintDoor(pixels, random, hasWindow) {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const isFrame = x < 2 || x > 13 || (hasWindow ? y < 2 : y > 13) || y === 8;
+      paintPixel(pixels, x, y, isFrame ? 0x7a5a32 : 0xa8804a, 1 + (random() * 2 - 1) * 0.05);
+    }
+  }
+  if (hasWindow) {
+    for (const [startX, startY] of [[3, 3], [9, 3]]) {
+      for (let y = startY; y < startY + 4; y++) {
+        for (let x = startX; x < startX + 4; x++) {
+          clearPixel(pixels, x, y);
+        }
+      }
+    }
+  } else {
+    // 손잡이
+    paintPixel(pixels, 12, 3, 0x3a3a3a, 1);
+    paintPixel(pixels, 12, 4, 0x3a3a3a, 1);
+  }
+}
+PAINTERS['door-upper'] = (pixels, random) => paintDoor(pixels, random, true);
+PAINTERS['door-lower'] = (pixels, random) => paintDoor(pixels, random, false);
+// 아이템 아이콘용: 문 전체를 한 칸에 줄여 그린다 (가운데 세로로 긴 문)
+PAINTERS['door-icon'] = (pixels, random) => {
+  pixels.fill(0);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 4; x < 12; x++) {
+      const isFrame = x === 4 || x === 11 || y === 0 || y === 15 || y === 8;
+      const isWindow = y >= 2 && y <= 5 && (x === 6 || x === 9);
+      if (!isWindow) {
+        paintPixel(pixels, x, y, isFrame ? 0x7a5a32 : 0xa8804a, 1 + (random() * 2 - 1) * 0.05);
+      }
+    }
+  }
+  paintPixel(pixels, 10, 10, 0x3a3a3a, 1);
+};
+// 사다리: 양옆 기둥 + 가로대, 나머지는 투명
+PAINTERS.ladder = (pixels, random) => {
+  pixels.fill(0);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (const x of [2, 3, 12, 13]) {
+      paintPixel(pixels, x, y, 0x8a6538, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+  for (const y of [2, 6, 10, 14]) {
+    for (let x = 4; x < 12; x++) {
+      paintPixel(pixels, x, y, 0xa8804a, 1 + (random() * 2 - 1) * 0.06);
+    }
+  }
+};
+
 /** 칸 가장자리 1픽셀을 색칠한다. */
 function drawBorder(pixels, hexColor) {
   for (let i = 0; i < TILE_SIZE_PX; i++) {
@@ -422,6 +877,305 @@ function paintOreClusters(pixels, random, darkColor, lightColor) {
     }
   }
 }
+
+// ----- 색깔 업데이트: 양털·색유리 -----
+/** 색을 밝게(1 보다 큼) 또는 어둡게 */
+function scaleColor(hexColor, scale) {
+  const channel = (shift) => Math.min(255, Math.round(((hexColor >> shift) & 255) * scale));
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+}
+/** 양털: 보송한 얼룩 + 비스듬한 실 결 */
+function paintWool(pixels, random, color) {
+  fillSpeckled(pixels, random, color, 0.06);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      if ((x + y * 2) % 5 === 0) {
+        paintPixel(pixels, x, y, color, 0.88);
+      } else if ((x * 3 + y) % 7 === 0) {
+        paintPixel(pixels, x, y, scaleColor(color, 1.08), 1);
+      }
+    }
+  }
+}
+/** 색유리: 안쪽은 반투명한 색, 테두리는 진하게, 반사선은 밝게 (물 재질로 그려 뒤가 비친다) */
+function paintStainedGlass(pixels, color) {
+  const [red, green, blue] = getRgb(color);
+  for (let index = 0; index < pixels.length; index += 4) {
+    pixels[index] = red;
+    pixels[index + 1] = green;
+    pixels[index + 2] = blue;
+    pixels[index + 3] = 120;
+  }
+  drawBorder(pixels, scaleColor(color, 0.8));
+  for (let i = 3; i < 7; i++) {
+    paintPixel(pixels, i, 9 - i, scaleColor(color, 1.6), 1);
+  }
+  paintPixel(pixels, 11, 12, scaleColor(color, 1.6), 1);
+  paintPixel(pixels, 12, 11, scaleColor(color, 1.6), 1);
+}
+for (const dye of DYE_COLORS) {
+  PAINTERS[`wool-${dye.id}`] = (pixels, random) => paintWool(pixels, random, dye.color);
+  PAINTERS[`stained-glass-${dye.id}`] = (pixels) => paintStainedGlass(pixels, dye.color);
+}
+
+// ----- 레드스톤 업데이트 -----
+// 레드스톤 광석: 돌 + 빨간 알갱이
+PAINTERS['redstone-ore'] = (pixels, random) => {
+  PAINTERS.stone(pixels, random);
+  for (let i = 0; i < 7; i++) {
+    const x = 1 + Math.floor(random() * 13);
+    const y = 1 + Math.floor(random() * 13);
+    paintPixel(pixels, x, y, 0xd8201a, 1);
+    paintPixel(pixels, x + 1, y, 0xa8140e, 1);
+    paintPixel(pixels, x, y + 1, 0xff4a3a, 1);
+  }
+};
+// ----- 별무리 군도 -----
+PAINTERS.starstone = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x5a4a78, 0.12);
+  // 반짝이는 작은 점
+  for (let i = 0; i < 5; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), 0xb8a8e8, 1);
+  }
+};
+PAINTERS['crystal-grass-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x3ab8b0, 0.16);
+  for (let i = 0; i < 14; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), 0x8af8e8, 1);
+  }
+};
+PAINTERS['crystal-grass-side'] = (pixels, random) => {
+  PAINTERS.starstone(pixels, random);
+  for (let x = 0; x < TILE_SIZE_PX; x++) {
+    const depth = 2 + Math.floor(random() * 3);
+    for (let y = 0; y < depth; y++) {
+      paintPixel(pixels, x, y, 0x3ab8b0, 0.85 + random() * 0.3);
+    }
+  }
+};
+// 별빛 수정: 연보라 결정 무늬 (스스로 빛난다)
+PAINTERS['star-crystal'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xb898f0, 0.1);
+  for (let i = 0; i < 4; i++) {
+    const startX = Math.floor(random() * 12);
+    const startY = Math.floor(random() * 12);
+    for (let step = 0; step < 5; step++) {
+      paintPixel(pixels, startX + step, startY + step, 0xf4e8ff, 1);
+    }
+  }
+  drawBorder(pixels, 0x8a6ad8);
+};
+// 별빛 관문: 흑요석 테두리 안에 소용돌이치는 보랏빛
+function paintStarGate(pixels, random) {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const distance = Math.hypot(x - 7.5, y - 7.5);
+      const swirl = Math.sin(distance * 1.3 + Math.atan2(y - 7.5, x - 7.5) * 2);
+      paintPixel(pixels, x, y, swirl > 0.3 ? 0xd8a8ff : 0x6a2ac8, 0.8 + random() * 0.3);
+    }
+  }
+  for (let i = 0; i < TILE_SIZE_PX; i++) {
+    for (const edge of [0, 1, 14, 15]) {
+      paintPixel(pixels, i, edge, 0x1a0e2a, 1);
+      paintPixel(pixels, edge, i, 0x1a0e2a, 1);
+    }
+  }
+}
+PAINTERS['star-gate'] = paintStarGate;
+PAINTERS['star-gate-top'] = paintStarGate;
+// 에메랄드 광석: 돌 + 초록 보석 조각
+PAINTERS['emerald-ore'] = (pixels, random) => {
+  PAINTERS.stone(pixels, random);
+  for (const [x, y] of [[3, 4], [10, 3], [6, 9], [11, 11], [3, 12]]) {
+    paintPixel(pixels, x, y, 0x2ad86a, 1);
+    paintPixel(pixels, x + 1, y, 0x1a9a4a, 1);
+    paintPixel(pixels, x, y + 1, 0x1a9a4a, 1);
+    paintPixel(pixels, x + 1, y + 1, 0x6affa8, 1);
+  }
+};
+// 가루: 꺼지면 어두운 빨강, 켜지면 밝은 빨강 (가루 알갱이 얼룩)
+PAINTERS['redstone-dust-off'] = (pixels, random) => fillSpeckled(pixels, random, 0x6a0a06, 0.25);
+PAINTERS['redstone-dust-on'] = (pixels, random) => fillSpeckled(pixels, random, 0xf02a1a, 0.18);
+PAINTERS['lever-handle'] = (pixels, random) => fillSpeckled(pixels, random, 0x8a6538, 0.12);
+/** 레드스톤 램프: 테두리 + 격자 무늬 유리 속 (켜지면 노랗게 빛난다) */
+function paintLamp(pixels, random, glassColor, frameColor) {
+  fillSpeckled(pixels, random, glassColor, 0.1);
+  for (let i = 0; i < TILE_SIZE_PX; i++) {
+    for (const line of [0, 5, 10, 15]) {
+      paintPixel(pixels, i, line, frameColor, 1);
+      paintPixel(pixels, line, i, frameColor, 1);
+    }
+  }
+}
+PAINTERS['redstone-lamp-off'] = (pixels, random) => paintLamp(pixels, random, 0x5a3418, 0x3a2410);
+PAINTERS['redstone-lamp-on'] = (pixels, random) => paintLamp(pixels, random, 0xffd27a, 0xc88a3a);
+// 아이템 그림 (손에 든 모양·가방 칸)
+PAINTERS['lever-icon'] = (pixels, random) => {
+  pixels.fill(0);
+  for (let step = 0; step < 8; step++) {
+    paintPixel(pixels, 5 + step, 11 - step, 0x8a6538, 1);
+    paintPixel(pixels, 6 + step, 11 - step, 0x6a4a28, 1);
+  }
+  for (let y = 10; y < 15; y++) {
+    for (let x = 3; x < 13; x++) {
+      paintPixel(pixels, x, y, 0x7d7d7d, 0.85 + random() * 0.3);
+    }
+  }
+};
+PAINTERS['button-icon'] = (pixels, random) => {
+  pixels.fill(0);
+  for (let y = 5; y < 11; y++) {
+    for (let x = 4; x < 12; x++) {
+      paintPixel(pixels, x, y, 0x9a9a9a, y === 10 ? 0.7 : 0.9 + random() * 0.2);
+    }
+  }
+};
+PAINTERS['plate-icon'] = (pixels, random) => {
+  pixels.fill(0);
+  for (let y = 9; y < 14; y++) {
+    for (let x = 1; x < 15; x++) {
+      paintPixel(pixels, x, y, 0x9a9a9a, y === 13 ? 0.7 : 0.9 + random() * 0.2);
+    }
+  }
+};
+
+// ----- 네더 -----
+PAINTERS.netherrack = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x6e2622, 0.16);
+  // 붉은 살결 같은 얼룩
+  for (let i = 0; i < 16; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), random() < 0.5 ? 0x8a3430 : 0x4a1614, 1);
+  }
+};
+// 영혼 모래: 어두운 갈색 모래 속에 희미한 얼굴 무늬
+PAINTERS['soul-sand'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x52402e, 0.14);
+  for (const [faceX, faceY] of [[3, 3], [10, 9]]) {
+    paintPixel(pixels, faceX, faceY, 0x2a1e14, 1);
+    paintPixel(pixels, faceX + 2, faceY, 0x2a1e14, 1);
+    paintPixel(pixels, faceX + 1, faceY + 2, 0x2a1e14, 1);
+    paintPixel(pixels, faceX + 1, faceY + 3, 0x2a1e14, 1);
+  }
+};
+PAINTERS.glowstone = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xc89848, 0.12);
+  for (let i = 0; i < 26; i++) {
+    paintPixel(pixels, Math.floor(random() * 16), Math.floor(random() * 16), random() < 0.6 ? 0xffe8a0 : 0x8a6428, 1);
+  }
+};
+PAINTERS['quartz-ore'] = (pixels, random) => {
+  PAINTERS.netherrack(pixels, random);
+  paintOreClusters(pixels, random, 0xd8ccc0, 0xfff8f0);
+};
+// 지옥 벽돌: 검붉은 작은 벽돌
+PAINTERS['nether-brick'] = (pixels, random) => {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    const row = Math.floor(y / 4);
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const shiftedX = (x + (row % 2) * 4) % 8;
+      const isMortar = y % 4 === 3 || shiftedX === 7;
+      paintPixel(pixels, x, y, isMortar ? 0x1a080a : 0x40161a, 1 + (random() * 2 - 1) * 0.12);
+    }
+  }
+};
+// 지옥문: 보랏빛 물결 (반투명으로 그려진다)
+PAINTERS['nether-portal'] = (pixels, random) => {
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const wave = Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) + Math.cos(y * 0.6 - x * 0.3);
+      paintPixel(pixels, x, y, wave > 0.6 ? 0xd890ff : wave > -0.4 ? 0x8a2ae8 : 0x5a10b0, 0.9 + random() * 0.2);
+    }
+  }
+};
+// 지옥 사마귀 4단계: 붉은 혹이 점점 커진다
+for (let stageIndex = 0; stageIndex < 4; stageIndex++) {
+  PAINTERS[`nether-wart-${stageIndex}`] = (pixels, random) => {
+    pixels.fill(0);
+    for (const stemX of [3, 7, 11]) {
+      const height = 3 + stageIndex * 2 - Math.floor(random() * 2);
+      for (let step = 0; step < height; step++) {
+        paintPixel(pixels, stemX + (step % 3 === 2 ? 1 : 0), 15 - step, 0x8a1a22, 0.85 + random() * 0.3);
+      }
+      const knobY = 15 - height;
+      const knobSize = 1 + stageIndex;
+      for (let offsetY = 0; offsetY < knobSize; offsetY++) {
+        for (let offsetX = -1; offsetX < knobSize; offsetX++) {
+          paintPixel(pixels, stemX + offsetX, knobY + offsetY, stageIndex === 3 ? 0xc8303a : 0xa02430, 0.85 + random() * 0.3);
+        }
+      }
+    }
+  };
+}
+// 양조대: 옆은 막대와 병 받침, 위는 둥근 받침대
+PAINTERS['brewing-stand'] = (pixels, random) => {
+  pixels.fill(0);
+  for (let y = 1; y < 15; y++) {
+    paintPixel(pixels, 7, y, 0xc8a040, 1);
+    paintPixel(pixels, 8, y, 0x8a6a28, 1);
+  }
+  for (let x = 1; x < 15; x++) {
+    paintPixel(pixels, x, 15, 0x7a7a7a, 1 + (random() - 0.5) * 0.2);
+    paintPixel(pixels, x, 14, 0x9a9a9a, 1 + (random() - 0.5) * 0.2);
+  }
+  for (const bottleX of [2, 12]) {
+    for (let y = 9; y < 14; y++) {
+      paintPixel(pixels, bottleX, y, 0xb8d8f0, 1);
+      paintPixel(pixels, bottleX + 1, y, 0x88a8d0, 1);
+    }
+  }
+};
+PAINTERS['brewing-stand-top'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x8a8a8a, 0.1);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      if (Math.hypot(x - 7.5, y - 7.5) < 2.5) {
+        paintPixel(pixels, x, y, 0xc8a040, 1);
+      }
+    }
+  }
+};
+// ----- 별무리 군도 재료 -----
+// 운석 광석: 별돌 속에 검보라 쇳덩이와 은빛 결
+PAINTERS['meteor-ore'] = (pixels, random) => {
+  PAINTERS.starstone(pixels, random);
+  for (let i = 0; i < 5; i++) {
+    const startX = 1 + Math.floor(random() * 11);
+    const startY = 1 + Math.floor(random() * 11);
+    for (let offset = 0; offset < 9; offset++) {
+      paintPixel(pixels, startX + (offset % 3), startY + Math.floor(offset / 3), offset === 4 ? 0xd8d0f0 : 0x2a2238, 1);
+    }
+  }
+};
+PAINTERS['meteor-ore-top'] = (pixels, random) => {
+  PAINTERS['meteor-ore'](pixels, random);
+  drawBorder(pixels, 0x2a2238);
+};
+PAINTERS['star-block'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0x8a78c8, 0.08);
+  for (let i = 1; i < 15; i++) {
+    paintPixel(pixels, i, 1, 0xc8b8f8, 1);
+    paintPixel(pixels, 1, i, 0xc8b8f8, 1);
+  }
+  drawBorder(pixels, 0x4a3a78);
+  for (const [x, y] of [[5, 5], [10, 7], [7, 11]]) {
+    paintPixel(pixels, x, y, 0xffffff, 1);
+  }
+};
+// 별빛 등불: 유리 틀 속에 빛나는 별 조각
+PAINTERS['star-lantern'] = (pixels, random) => {
+  fillSpeckled(pixels, random, 0xe8dcff, 0.06);
+  for (let y = 0; y < TILE_SIZE_PX; y++) {
+    for (let x = 0; x < TILE_SIZE_PX; x++) {
+      const distance = Math.abs(x - 7.5) + Math.abs(y - 7.5);
+      if (distance < 4) {
+        paintPixel(pixels, x, y, 0xffffff, 1);
+      } else if (distance < 6) {
+        paintPixel(pixels, x, y, 0xc8a8ff, 1);
+      }
+    }
+  }
+  drawBorder(pixels, 0x6a5a8a);
+};
 
 // ===== 3. 아틀라스 만들기 =====
 

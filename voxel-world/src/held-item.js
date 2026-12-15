@@ -8,6 +8,9 @@
  *   진행도 p(0→1)에 대해 sin(√p·π), sin(p²·π) 를 섞으면 시작은 빠르고 끝은 부드러워진다.
  * NOTE: 카메라의 자식으로 붙여 시점과 함께 움직인다. 벽에 붙어도 파묻히지 않도록
  *       depthTest 를 끄고 가장 나중에 그린다(renderOrder).
+ *       재질을 transparent 로 두는 이유: Three.js 는 불투명 물체를 먼저, 반투명(물)을 나중에 그린다.
+ *       손이 불투명 단계에 있으면 뒤에 그려지는 물이 손을 덮어 손이 비쳐 보인다. 반투명 단계에 넣으면
+ *       renderOrder 가 가장 커서 물보다도 나중에 그려진다. (opacity 1 이라 실제로 비치지는 않는다)
  */
 import * as THREE from 'three';
 import { getBlockItemGeometry, getItemVoxelGeometry, isCubeItem } from './item-models.js';
@@ -35,10 +38,11 @@ export class HeldItemView {
     camera.add(this.root);
 
     // 화면 위에 항상 보이도록 깊이 검사를 끈 재질들
-    this.blockMaterial = new THREE.MeshLambertMaterial({ map: blockTexture, depthTest: false, alphaTest: 0.5 });
-    this.voxelMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false });
-    const sleeveMaterial = new THREE.MeshLambertMaterial({ color: SLEEVE_COLOR, depthTest: false });
-    const skinMaterial = new THREE.MeshLambertMaterial({ color: SKIN_COLOR, depthTest: false });
+    const onTop = { depthTest: false, transparent: true };
+    this.blockMaterial = new THREE.MeshLambertMaterial({ map: blockTexture, alphaTest: 0.5, ...onTop });
+    this.voxelMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, ...onTop });
+    const sleeveMaterial = new THREE.MeshLambertMaterial({ color: SLEEVE_COLOR, ...onTop });
+    const skinMaterial = new THREE.MeshLambertMaterial({ color: SKIN_COLOR, ...onTop });
 
     // 팔: 손(원점)에서 뒤쪽 아래(+z, -y)로 뻗어 화면 밖으로 이어진다
     this.arm = new THREE.Group();
@@ -109,7 +113,7 @@ export class HeldItemView {
    * @param {{isUsing: boolean, isEating: boolean, walkCycle: number, walkAmount: number, isActive: boolean}} motion
    *   isUsing: 캐는 중(휘두르기 반복), walkCycle·walkAmount: 걷기 흔들림, isActive: 일시정지면 false (움직임 멈춤)
    */
-  update(dt, { isUsing, isEating, walkCycle, walkAmount, isActive }) {
+  update(dt, { isUsing, isEating, walkCycle, walkAmount, isActive, isBlocking = false, drawProgress = 0 }) {
     if (!isActive) {
       return;
     }
@@ -138,14 +142,21 @@ export class HeldItemView {
     const eatX = isEating ? -0.24 : 0;
     const eatY = isEating ? 0.08 + Math.abs(Math.sin(this.elapsedSec * 14)) * 0.03 : 0;
 
+    // 방패 막기: 가운데로 끌어와 세운다 / 활 당기기: 당긴 만큼 가운데·앞으로, 살짝 떨림
+    const blockX = isBlocking ? -0.2 : 0;
+    const blockY = isBlocking ? 0.06 : 0;
+    const drawShake = drawProgress >= 1 ? Math.sin(this.elapsedSec * 40) * 0.004 : 0;
+    const drawX = -0.18 * drawProgress;
+    const drawZ = 0.06 * drawProgress;
+
     this.root.position.set(
-      REST_POSITION.x + swingX + bobX + eatX,
-      REST_POSITION.y + swingY + bobY + breathY + equipY + eatY,
-      REST_POSITION.z + swingZ,
+      REST_POSITION.x + swingX + bobX + eatX + blockX + drawX + drawShake,
+      REST_POSITION.y + swingY + bobY + breathY + equipY + eatY + blockY,
+      REST_POSITION.z + swingZ + drawZ,
     );
     this.root.rotation.set(
-      -fastCurve * 0.9 + (isEating ? 0.5 : 0),
-      slowCurve * -0.35 + (isEating ? 0.6 : 0),
+      -fastCurve * 0.9 + (isEating ? 0.5 : 0) + (isBlocking ? 0.3 : 0),
+      slowCurve * -0.35 + (isEating ? 0.6 : 0) + (isBlocking ? 0.9 : 0) + drawProgress * 0.5,
       fastCurve * -0.3,
     );
   }

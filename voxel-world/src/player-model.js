@@ -8,7 +8,7 @@
  * 디자인: 주황 후드, 회색 바지, 갈색 머리 (이 게임만의 캐릭터). 키 1.8칸, 발바닥이 y=0, 얼굴이 +z.
  */
 import * as THREE from 'three';
-import { ARMOR_SLOTS } from './items.js';
+import { ARMOR_SLOTS, getItem } from './items.js';
 import { createItemMesh, isCubeItem } from './item-models.js';
 
 const COLORS = {
@@ -39,6 +39,10 @@ function createLimb(size, color, jointPosition) {
   joint.add(limb);
   return { joint, limb };
 }
+
+const HIP_HEIGHT = 0.75;             // 모델 단위, 다리 위·몸통 아래
+const CROUCH_LEAN_RAD = 0.5;        // 웅크릴 때 상체를 숙이는 각도
+const CROUCH_DROP_BLOCKS = 0.15;    // 웅크릴 때 몸 전체가 내려가는 높이
 
 export class PlayerModel {
   /**
@@ -83,13 +87,32 @@ export class PlayerModel {
     this.heldItemId = undefined;
 
     this.armorMeshes = this.createArmorMeshes();
+    this.createUpperBody();
     this.walkPhase = 0;
+    this.crouchAmount = 0;
     this.swingTimer = 0;
+  }
+
+  /**
+   * 웅크리기 자세용: 몸통·머리·팔(+가슴 갑옷)을 엉덩이 높이(0.75)를 축으로 도는 묶음으로 옮긴다.
+   * 묶음을 앞으로 기울이면 상체가 숙여진다.
+   */
+  createUpperBody() {
+    this.upperBody = new THREE.Group();
+    this.upperBody.position.set(0, HIP_HEIGHT, 0);
+    const upperParts = [this.torso, this.head, this.rightArm.joint, this.leftArm.joint, this.armorMeshes.chest[0]];
+    for (const part of upperParts) {
+      part.position.y -= HIP_HEIGHT;
+      this.upperBody.add(part);
+    }
+    this.body.add(this.upperBody);
   }
 
   /** 갑옷 4부위: 평소엔 숨겨 두고 입으면 보인다. */
   createArmorMeshes() {
-    const material = new THREE.MeshLambertMaterial({ color: COLORS.armor });
+    // 부위마다 재질을 따로 두어 입은 갑옷 재질(철·다이아몬드) 색으로 칠한다
+    this.armorMaterials = {};
+    let material = null;
     const armorBox = (size, position, parent) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size.map((value) => value * ARMOR_INFLATE)), material);
       mesh.position.set(...position);
@@ -97,29 +120,40 @@ export class PlayerModel {
       parent.add(mesh);
       return mesh;
     };
-    return {
-      head: [armorBox([0.5, 0.5, 0.5], [0, 0.27, 0], this.head)],
-      chest: [
+    const useSlotMaterial = (slotName) => {
+      material = new THREE.MeshLambertMaterial({ color: COLORS.armor });
+      this.armorMaterials[slotName] = material;
+    };
+    useSlotMaterial('head');
+    const head = [armorBox([0.5, 0.5, 0.5], [0, 0.27, 0], this.head)];
+    useSlotMaterial('chest');
+    const chest = [
         armorBox([0.5, 0.75, 0.25], [0, 1.125, 0], this.body),
         armorBox([0.25, 0.4, 0.25], [0, -0.2, 0], this.rightArm.joint),
         armorBox([0.25, 0.4, 0.25], [0, -0.2, 0], this.leftArm.joint),
-      ],
-      legs: [
+    ];
+    useSlotMaterial('legs');
+    const legs = [
         armorBox([0.25, 0.55, 0.25], [0, -0.28, 0], this.rightLeg.joint),
         armorBox([0.25, 0.55, 0.25], [0, -0.28, 0], this.leftLeg.joint),
-      ],
-      feet: [
+    ];
+    useSlotMaterial('feet');
+    const feet = [
         armorBox([0.25, 0.2, 0.25], [0, -0.66, 0], this.rightLeg.joint),
         armorBox([0.25, 0.2, 0.25], [0, -0.66, 0], this.leftLeg.joint),
-      ],
-    };
+    ];
+    return { head, chest, legs, feet };
   }
 
   /** 입은 갑옷을 반영한다. @param {(object|null)[]} armorStacks - head, chest, legs, feet 순서 */
   setArmor(armorStacks) {
     ARMOR_SLOTS.forEach((slotName, index) => {
+      const stack = armorStacks[index];
       for (const mesh of this.armorMeshes[slotName]) {
-        mesh.visible = Boolean(armorStacks[index]);
+        mesh.visible = Boolean(stack);
+      }
+      if (stack) {
+        this.armorMaterials[slotName].color.setHex(getItem(stack.itemId).color ?? COLORS.armor);
       }
     });
   }
@@ -155,9 +189,15 @@ export class PlayerModel {
   /**
    * 애니메이션
    * @param {number} dt
-   * @param {{speed: number, headPitch?: number, isUsing?: boolean}} motion - speed: 걷는 속도(블록/초)
+   * @param {{speed: number, headPitch?: number, isUsing?: boolean, isSneaking?: boolean}} motion - speed: 걷는 속도(블록/초)
    */
-  update(dt, { speed, headPitch = 0, isUsing = false }) {
+  update(dt, { speed, headPitch = 0, isUsing = false, isSneaking = false }) {
+    // 웅크리기: 상체를 숙이고 몸을 조금 낮춘다 (부드럽게)
+    this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, isSneaking ? 1 : 0, 1 - Math.exp(-14 * dt));
+    this.upperBody.rotation.x = CROUCH_LEAN_RAD * this.crouchAmount;
+    this.body.position.y = -CROUCH_DROP_BLOCKS * this.crouchAmount;
+    this.rightLeg.joint.position.z = -0.12 * this.crouchAmount;
+    this.leftLeg.joint.position.z = -0.12 * this.crouchAmount;
     this.walkPhase += dt * speed * 2.2;
     const walkAmount = Math.min(1, speed / 4);
     const swing = Math.sin(this.walkPhase) * 0.8 * walkAmount;
@@ -175,7 +215,8 @@ export class PlayerModel {
     const holdAngle = this.heldItemId ? -0.35 : 0;
     this.rightArm.joint.rotation.x = holdAngle - swing * 0.8 * (1 - attack) - attack * 1.6;
     this.rightArm.joint.rotation.z = attack * 0.3;
-    this.head.rotation.x = THREE.MathUtils.clamp(-headPitch, -1.2, 1.2);
+    // 상체를 숙인 만큼 고개는 반대로 들어 시선 방향을 유지한다
+    this.head.rotation.x = THREE.MathUtils.clamp(-headPitch, -1.2, 1.2) - this.upperBody.rotation.x;
   }
 }
 

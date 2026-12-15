@@ -84,7 +84,17 @@ class TitleMenu {
     this.selectedWorldId = null;
     this.newWorldMode = 'survival';
     this.newWorldDifficulty = 'normal';
+    // 세계 설정을 고치는 중이면 그 세계 id (새로 만들 때는 null)
+    this.editingWorldId = null;
 
+    this.createTitle = getRequiredElement('create-world-title');
+    this.createConfirmButton = getRequiredElement('create-world-confirm');
+    this.editWorldButton = getRequiredElement('edit-world-button');
+    this.resetWorldButton = getRequiredElement('reset-world-button');
+    this.exportWorldButton = getRequiredElement('export-world-button');
+    this.importWorldInput = getRequiredElement('import-world-input');
+    this.worldSeedHint = getRequiredElement('world-seed-hint');
+    this.worldCommandsInput = getRequiredElement('world-commands-input');
     this.worldList = getRequiredElement('world-list');
     this.playWorldButton = getRequiredElement('play-world-button');
     this.deleteWorldButton = getRequiredElement('delete-world-button');
@@ -99,7 +109,12 @@ class TitleMenu {
     getRequiredElement('world-select-back').addEventListener('click', () => this.showScreen('title-screen'));
     getRequiredElement('create-world-button').addEventListener('click', () => this.openCreateWorld());
     getRequiredElement('create-world-cancel').addEventListener('click', () => this.openWorldSelect());
-    getRequiredElement('create-world-confirm').addEventListener('click', () => this.createWorld());
+    this.createConfirmButton.addEventListener('click', () => this.confirmWorldForm());
+    this.editWorldButton.addEventListener('click', () => this.openEditWorld());
+    this.resetWorldButton.addEventListener('click', () => this.resetSelectedWorld());
+    this.exportWorldButton.addEventListener('click', () => this.exportSelectedWorld());
+    getRequiredElement('import-world-button').addEventListener('click', () => this.importWorldInput.click());
+    this.importWorldInput.addEventListener('change', () => this.importWorldFile(this.importWorldInput.files[0]));
     this.playWorldButton.addEventListener('click', () => this.launchWorld(this.selectedWorldId));
     this.deleteWorldButton.addEventListener('click', () => this.deleteSelectedWorld());
     this.createModeChoices.addEventListener('click', (event) => {
@@ -116,7 +131,7 @@ class TitleMenu {
     });
     this.worldNameInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
-        this.createWorld();
+        this.confirmWorldForm();
       }
     });
     // ESC: 한 단계 뒤로
@@ -159,6 +174,9 @@ class TitleMenu {
     }
     this.playWorldButton.disabled = !this.selectedWorldId;
     this.deleteWorldButton.disabled = !this.selectedWorldId;
+    this.editWorldButton.disabled = !this.selectedWorldId;
+    this.resetWorldButton.disabled = !this.selectedWorldId;
+    this.exportWorldButton.disabled = !this.selectedWorldId;
   }
 
   createWorldEntry(world) {
@@ -170,7 +188,8 @@ class TitleMenu {
     const detail = document.createElement('span');
     const modeLabel = world.mode === 'creative' ? '크리에이티브' : '서바이벌';
     const playedAt = world.lastPlayedAt ? new Date(world.lastPlayedAt).toLocaleString('ko-KR') : '아직 플레이하지 않음';
-    detail.textContent = `${modeLabel} · ${DIFFICULTY[world.difficulty].label} · 시드 ${world.seed} · ${playedAt}`;
+    const commandLabel = world.allowCommands ? ' · 명령어 허용' : '';
+    detail.textContent = `${modeLabel} · ${DIFFICULTY[world.difficulty].label}${commandLabel} · 시드 ${world.seed} · ${playedAt}`;
     entry.append(name, detail);
     entry.addEventListener('click', () => {
       this.selectedWorldId = world.id;
@@ -182,9 +201,12 @@ class TitleMenu {
   }
 
   openCreateWorld() {
+    this.editingWorldId = null;
+    this.setFormMode(false);
     this.showScreen('create-world-screen');
     this.worldNameInput.value = `새로운 세계 ${this.worldStore.worlds.length + 1}`;
     this.worldSeedInput.value = '';
+    this.worldCommandsInput.checked = false;
     this.newWorldMode = 'survival';
     this.newWorldDifficulty = 'normal';
     this.renderCreateChoices();
@@ -201,14 +223,101 @@ class TitleMenu {
     }
   }
 
+  /**
+   * 선택한 세계의 설정(이름·모드·난이도·명령어 허용)을 고친다. 시드는 바꿀 수 없다. (지형이 달라지므로)
+   * 게임 안에서는 모드·난이도를 버튼으로 바꿀 수 없게 했기 때문에 여기서 바꾼다.
+   */
+  openEditWorld() {
+    const world = this.worldStore.getWorld(this.selectedWorldId);
+    if (!world) {
+      return;
+    }
+    this.editingWorldId = world.id;
+    this.setFormMode(true);
+    this.showScreen('create-world-screen');
+    this.worldNameInput.value = world.name;
+    this.worldSeedInput.value = String(world.seed);
+    this.worldCommandsInput.checked = Boolean(world.allowCommands);
+    this.newWorldMode = world.mode;
+    this.newWorldDifficulty = world.difficulty;
+    this.renderCreateChoices();
+    this.worldNameInput.focus();
+  }
+
+  /** 같은 입력 화면을 "새 세계 만들기" / "세계 설정" 으로 바꿔 쓴다. */
+  setFormMode(isEditing) {
+    this.createTitle.textContent = isEditing ? '세계 설정' : '새 세계 만들기';
+    this.createConfirmButton.textContent = isEditing ? '저장' : '새 세계 만들기';
+    this.worldSeedInput.disabled = isEditing;
+    this.worldSeedHint.textContent = isEditing ? '(시드는 바꿀 수 없습니다)' : '(비워 두면 무작위 · 숫자나 글자)';
+  }
+
+  /** 확인 버튼: 새로 만들기면 만들고 입장, 설정 고치기면 저장하고 목록으로 */
+  confirmWorldForm() {
+    if (this.editingWorldId) {
+      this.worldStore.updateWorld(this.editingWorldId, {
+        name: this.worldNameInput.value.trim() || '이름 없는 세계',
+        mode: this.newWorldMode,
+        difficulty: this.newWorldDifficulty,
+        allowCommands: this.worldCommandsInput.checked,
+      });
+      this.editingWorldId = null;
+      this.openWorldSelect();
+      return;
+    }
+    this.createWorld();
+  }
+
   createWorld() {
     const world = this.worldStore.createWorld({
       name: this.worldNameInput.value.trim(),
       seed: parseSeed(this.worldSeedInput.value),
       mode: this.newWorldMode,
       difficulty: this.newWorldDifficulty,
+      allowCommands: this.worldCommandsInput.checked,
     });
     this.launchWorld(world.id);
+  }
+
+  /** 처음부터: 세계(이름·시드·설정)는 그대로 두고 저장만 지운다. 한 번 더 묻는다. */
+  resetSelectedWorld() {
+    const world = this.worldStore.getWorld(this.selectedWorldId);
+    if (world && window.confirm(`"${world.name}" 세계를 처음 상태로 되돌릴까요?
+지은 건물·가방·위치가 모두 사라집니다. (되돌릴 수 없음)`)) {
+      this.worldStore.resetWorldSave(world.id);
+      this.renderWorldList();
+    }
+  }
+
+  /** 선택한 세계를 .json 파일로 내려받는다. (브라우저 기록을 지워도 남는 백업, 다른 컴퓨터로 옮기기) */
+  exportSelectedWorld() {
+    const data = this.worldStore.exportWorld(this.selectedWorldId);
+    if (!data) {
+      return;
+    }
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    const safeName = data.world.name.replace(/[\\/:*?"<>|]/g, '_');
+    link.download = `voxel-world-${safeName}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  /** 고른 세계 파일을 읽어 새 세계로 추가한다. */
+  async importWorldFile(file) {
+    this.importWorldInput.value = '';
+    if (!file) {
+      return;
+    }
+    try {
+      const world = this.worldStore.importWorld(JSON.parse(await file.text()));
+      this.selectedWorldId = world.id;
+      this.renderWorldList();
+      window.alert(`"${world.name}" 세계를 가져왔습니다.`);
+    } catch (error) {
+      window.alert(`가져오지 못했습니다: ${error.message}`);
+    }
   }
 
   deleteSelectedWorld() {

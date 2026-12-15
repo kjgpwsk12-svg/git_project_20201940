@@ -13,32 +13,63 @@ const CRACK_STAGES = 10;
 const CRACK_TEXTURE_PX = 16;
 const OVERLAY_SIZE_BLOCKS = 1.004; // 블록 면보다 살짝 크게 덮어 깜빡임 방지
 
-/** 금 간 무늬 10단계를 미리 그린다. 단계가 올라갈수록 금이 더 많이 뻗어 있다. */
+const MAIN_BRANCH_COUNT = 8;        // 가운데에서 바깥으로 뻗는 큰 금 수
+const SIDE_BRANCH_CHANCE = 0.3;     // 큰 금 중간에서 잔금이 갈라질 확률
+const MAX_DAMAGE_SHADE = 0.22;      // 마지막 단계에서 면 전체가 어두워지는 정도
+
+/**
+ * 금 간 무늬 10단계를 미리 그린다.
+ * 가운데에서 시작한 큰 금 8갈래가 구불구불 면의 가장자리·모서리까지 뻗고, 중간중간 잔금이 갈라진다.
+ * 각 픽셀에 "가운데에서 몇 걸음째인지"를 기록해 두고, 단계가 오를수록 더 먼 픽셀까지 보여준다.
+ * → 금이 가운데에서 바깥으로 번져 나가 마지막에는 블록 면 전체가 깨진 것처럼 보인다.
+ */
 function createCrackTextures() {
   const random = createRandom(77);
-  // 가운데 근처에서 시작해 사방으로 뻗는 금 픽셀들을 순서대로 기록
-  const crackPixels = [];
-  for (let branch = 0; branch < 7; branch++) {
-    let x = 6 + Math.floor(random() * 4);
-    let y = 6 + Math.floor(random() * 4);
-    for (let step = 0; step < 12; step++) {
-      crackPixels.push([x, y, branch * 12 + step]);
-      x = THREE.MathUtils.clamp(x + Math.floor(random() * 3) - 1, 0, 15);
-      y = THREE.MathUtils.clamp(y + Math.floor(random() * 3) - 1, 0, 15);
+  const stepByPixel = new Map();     // "x,y" → 가운데에서 걸음 수 (가장 이른 값)
+
+  // 한 갈래를 그린다: 방향을 조금씩 틀며 면 밖으로 나갈 때까지 한 픽셀씩 나아간다
+  function drawBranch(startX, startY, angle, startStep, remainingSteps) {
+    let x = startX;
+    let y = startY;
+    for (let step = 0; step < remainingSteps; step++) {
+      const pixelX = Math.round(x);
+      const pixelY = Math.round(y);
+      if (pixelX < 0 || pixelX >= CRACK_TEXTURE_PX || pixelY < 0 || pixelY >= CRACK_TEXTURE_PX) {
+        return;
+      }
+      const key = `${pixelX},${pixelY}`;
+      stepByPixel.set(key, Math.min(stepByPixel.get(key) ?? Infinity, startStep + step));
+      if (step > 2 && random() < SIDE_BRANCH_CHANCE / 3) {
+        drawBranch(x, y, angle + (random() < 0.5 ? 1 : -1) * (0.7 + random() * 0.6), startStep + step, 6);
+      }
+      angle += (random() - 0.5) * 0.7;
+      x += Math.cos(angle);
+      y += Math.sin(angle);
     }
   }
-  // 금이 고르게 번지도록 "갈래 안 순서"를 기준으로 정렬
-  crackPixels.sort((first, second) => (first[2] % 12) - (second[2] % 12));
+  for (let branch = 0; branch < MAIN_BRANCH_COUNT; branch++) {
+    const angle = (branch / MAIN_BRANCH_COUNT) * Math.PI * 2 + random() * 0.5;
+    drawBranch(7.5, 7.5, angle, 0, 20);
+  }
+  const maxStep = Math.max(...stepByPixel.values());
 
   return Array.from({ length: CRACK_STAGES }, (_, stage) => {
     const canvas = document.createElement('canvas');
     canvas.width = CRACK_TEXTURE_PX;
     canvas.height = CRACK_TEXTURE_PX;
     const context = canvas.getContext('2d');
-    context.fillStyle = 'rgba(0, 0, 0, 0.75)';
-    const visibleCount = Math.ceil(((stage + 1) / CRACK_STAGES) * crackPixels.length);
-    for (const [x, y] of crackPixels.slice(0, visibleCount)) {
-      context.fillRect(x, y, 1, 1);
+    const progress = (stage + 1) / CRACK_STAGES;
+    // 면 전체가 조금씩 어두워져 블록 전체가 상해 가는 느낌을 준다
+    context.fillStyle = `rgba(0, 0, 0, ${progress * MAX_DAMAGE_SHADE})`;
+    context.fillRect(0, 0, CRACK_TEXTURE_PX, CRACK_TEXTURE_PX);
+    // 마지막 단계에 가장자리까지 닿도록, 단계마다 보이는 걸음 수를 늘린다
+    const visibleStep = progress * maxStep;
+    context.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    for (const [key, step] of stepByPixel) {
+      if (step <= visibleStep) {
+        const [x, y] = key.split(',').map(Number);
+        context.fillRect(x, y, 1, 1);
+      }
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.magFilter = THREE.NearestFilter;

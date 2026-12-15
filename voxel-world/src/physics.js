@@ -16,68 +16,109 @@ const MAX_STEP_BLOCKS = 0.4;
 
 /**
  * 물리 몸통을 만든다.
- * @param {{width: number, height: number}} size - 블록 단위 크기
+ * @param {{width: number, height: number, stepHeight?: number}} size - 블록 단위 크기
+ *   stepHeight: 점프 없이 올라설 수 있는 높이 (반 블록·계단. 플레이어·몹 0.6, 아이템 0)
  */
-export function createBody({ width, height }) {
+export function createBody({ width, height, stepHeight = 0 }) {
   return {
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
     halfWidth: width / 2,
     height,
+    stepHeight,
     isOnGround: false,
     hasHitWall: false,
   };
 }
 
-/** 몸통이 지금 블록과 겹쳐 있는지 검사한다. */
-function isOverlappingBlocks(body, world) {
+/** 몸통 상자 [minX, minY, minZ, maxX, maxY, maxZ] */
+function getBodyBox(body) {
   const { position, halfWidth, height } = body;
-  const minX = Math.floor(position.x - halfWidth);
-  const maxX = Math.floor(position.x + halfWidth);
-  const minY = Math.floor(position.y);
-  const maxY = Math.floor(position.y + height);
-  const minZ = Math.floor(position.z - halfWidth);
-  const maxZ = Math.floor(position.z + halfWidth);
-  for (let y = minY; y <= maxY; y++) {
-    for (let z = minZ; z <= maxZ; z++) {
-      for (let x = minX; x <= maxX; x++) {
-        if (world.isSolid(x, y, z)) {
-          return true;
+  return [position.x - halfWidth, position.y, position.z - halfWidth, position.x + halfWidth, position.y + height, position.z + halfWidth];
+}
+
+/**
+ * 움직일 범위 둘레의 블록 충돌 상자를 모은다.
+ * NOTE: 울타리는 1.5칸 높이라 아래 칸의 상자가 위 칸까지 올라온다. 그래서 한 칸 아래부터 살핀다.
+ */
+function collectBlockBoxes(world, bodyBox, axis, amount) {
+  const region = [...bodyBox];
+  if (amount > 0) {
+    region[axis + 3] += amount;
+  } else {
+    region[axis] += amount;
+  }
+  const boxes = [];
+  for (let y = Math.floor(region[1]) - 1; y <= Math.floor(region[4]); y++) {
+    for (let z = Math.floor(region[2]); z <= Math.floor(region[5]); z++) {
+      for (let x = Math.floor(region[0]); x <= Math.floor(region[3]); x++) {
+        for (const box of world.getCollisionBoxesAt(x, y, z)) {
+          boxes.push(box);
         }
       }
     }
   }
-  return false;
+  return boxes;
+}
+
+/** 두 상자가 axis 를 뺀 나머지 두 축에서 겹치는지 */
+function overlapsOnOtherAxes(boxA, boxB, axis) {
+  for (const other of [0, 1, 2]) {
+    if (other === axis) {
+      continue;
+    }
+    if (boxA[other] >= boxB[other + 3] - SKIN_BLOCKS || boxA[other + 3] <= boxB[other] + SKIN_BLOCKS) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
- * 한 축으로 움직이고, 블록에 박히면 블록 경계까지 되돌린다.
+ * 한 축으로 움직인다. 앞을 막는 상자가 있으면 그 상자 면 바로 앞에서 멈춘다.
+ * (상자 단위로 계산하므로 반 블록·계단·울타리처럼 칸보다 작은 모양도 정확히 막는다)
  * @returns {boolean} 무언가에 부딪혔는지
  */
 function moveAlongAxis(body, world, axis, amount) {
   if (amount === 0) {
     return false;
   }
-  const startValue = body.position[axis];
-  body.position[axis] += amount;
-  if (!isOverlappingBlocks(body, world)) {
+  const axisName = ['x', 'y', 'z'][axis];
+  const bodyBox = getBodyBox(body);
+  let allowed = amount;
+  for (const box of collectBlockBoxes(world, bodyBox, axis, amount)) {
+    if (!overlapsOnOtherAxes(bodyBox, box, axis)) {
+      continue;
+    }
+    if (amount > 0 && box[axis] >= bodyBox[axis + 3] - SKIN_BLOCKS) {
+      allowed = Math.min(allowed, box[axis] - bodyBox[axis + 3] - SKIN_BLOCKS);
+    } else if (amount < 0 && box[axis + 3] <= bodyBox[axis] + SKIN_BLOCKS) {
+      allowed = Math.max(allowed, box[axis + 3] - bodyBox[axis] + SKIN_BLOCKS);
+    }
+  }
+  // 이미 붙어 있으면 반대로 밀려나지 않게 0 에서 멈춘다
+  allowed = amount > 0 ? Math.max(0, allowed) : Math.min(0, allowed);
+  body.position[axisName] += allowed;
+  return allowed !== amount;
+}
+
+/**
+ * 옆으로 막혔을 때 낮은 턱(반 블록·계단)이면 올라선다: 위로 올렸다가 옆으로 가고 다시 내려 본다.
+ * @returns {boolean} 올라서기에 성공했는지
+ */
+function tryStepUp(body, world, axis, amount) {
+  if (body.stepHeight <= 0 || !body.isOnGround) {
     return false;
   }
-
-  // 부딪힌 블록 면에 딱 붙는 위치로 맞춘다
-  if (axis === 'y') {
-    body.position.y = amount < 0
-      ? Math.floor(body.position.y) + 1
-      : Math.floor(body.position.y + body.height) - body.height - SKIN_BLOCKS;
-  } else {
-    const edge = body.position[axis] + (amount > 0 ? body.halfWidth : -body.halfWidth);
-    body.position[axis] = amount > 0
-      ? Math.floor(edge) - body.halfWidth - SKIN_BLOCKS
-      : Math.floor(edge) + 1 + body.halfWidth + SKIN_BLOCKS;
-  }
-  // 그래도 겹치면(드문 경우) 움직이기 전 자리로 되돌린다
-  if (isOverlappingBlocks(body, world)) {
-    body.position[axis] = startValue;
+  const axisName = ['x', 'y', 'z'][axis];
+  const start = body.position.clone();
+  moveAlongAxis(body, world, 1, body.stepHeight);
+  const blocked = moveAlongAxis(body, world, axis, amount);
+  moveAlongAxis(body, world, 1, -body.stepHeight - SKIN_BLOCKS);
+  const moved = Math.abs(body.position[axisName] - start[axisName]);
+  if (blocked && moved < SKIN_BLOCKS * 2) {
+    body.position.copy(start);
+    return false;
   }
   return true;
 }
@@ -99,19 +140,23 @@ export function moveBody(body, world, dt) {
   body.isOnGround = false;
   body.hasHitWall = false;
   for (let step = 0; step < stepCount; step++) {
-    if (moveAlongAxis(body, world, 'y', velocity.y * stepDt)) {
+    if (moveAlongAxis(body, world, 1, velocity.y * stepDt)) {
       if (velocity.y < 0) {
         body.isOnGround = true;
       }
       velocity.y = 0;
     }
-    if (moveAlongAxis(body, world, 'x', velocity.x * stepDt)) {
-      body.hasHitWall = true;
-      velocity.x = 0;
-    }
-    if (moveAlongAxis(body, world, 'z', velocity.z * stepDt)) {
-      body.hasHitWall = true;
-      velocity.z = 0;
+    for (const [axis, axisName] of [[0, 'x'], [2, 'z']]) {
+      const amount = velocity[axisName] * stepDt;
+      const start = body.position[axisName];
+      if (moveAlongAxis(body, world, axis, amount)) {
+        // 막힌 만큼 되돌려 턱 올라서기를 시도한다
+        const remaining = amount - (body.position[axisName] - start);
+        if (!tryStepUp(body, world, axis, remaining)) {
+          body.hasHitWall = true;
+          velocity[axisName] = 0;
+        }
+      }
     }
   }
 }

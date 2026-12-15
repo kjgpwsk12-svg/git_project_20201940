@@ -19,6 +19,8 @@ const MAX_HEIGHT_DIFFERENCE = 6;       // 이보다 울퉁불퉁하면 마을을
 const SPAWN_MAX_HEIGHT_DIFFERENCE = 14; // 스폰 구역은 더 너그럽게 (처음 시작할 때 마을을 볼 수 있게)
 const HOUSE_DISTANCE_MIN = 11;
 const HOUSE_DISTANCE_MAX = 15;
+// 밭에 심는 작물 (0단계 블록 번호)
+const FARM_CROPS = [BLOCK.WHEAT_STAGE_0, BLOCK.CARROT_STAGE_0, BLOCK.POTATO_STAGE_0];
 const SPAWN_SEARCH_START = 30;         // 스폰 구역에서 마을을 찾기 시작하는 좌표
 
 /** 값을 최소~최대 사이로 자른다. */
@@ -90,7 +92,8 @@ export class VillagePlanner {
     const lowest = Math.min(...heights);
     const highest = Math.max(...heights);
     // 눈 덮인 산꼭대기에는 짓지 않는다 (모래 분지에는 사막 마을처럼 지어도 된다)
-    const isGoodGround = highest < CONFIG.SNOW_MIN_HEIGHT_BLOCKS - 3;
+    // 바다·호수 위에도 짓지 않는다 (집이 물에 잠긴다)
+    const isGoodGround = highest < CONFIG.SNOW_MIN_HEIGHT_BLOCKS - 3 && lowest > CONFIG.SEA_LEVEL_BLOCKS + 1;
     return isGoodGround ? highest - lowest : Infinity;
   }
 
@@ -343,9 +346,10 @@ export class VillagePlanner {
         if (isBorder) {
           setBlock(x + offsetX, baseY, z + offsetZ, BLOCK.WOOD);
         } else {
-          // 밀은 거의 다 자란 상태로 심어 둔다 (위치마다 단계가 조금씩 다르게)
+          // 작물은 거의 다 자란 상태로 심어 둔다 (위치마다 단계가 조금씩 다르게). 줄마다 밀·당근·감자
           const stage = 4 + Math.floor(hashPosition(x + offsetX, z + offsetZ, this.seed + 3) * 4);
-          setBlock(x + offsetX, baseY + 1, z + offsetZ, BLOCK.WHEAT_STAGE_0 + stage);
+          const cropBase = FARM_CROPS[Math.floor(hashPosition(x, z + offsetX, this.seed + 5) * FARM_CROPS.length)];
+          setBlock(x + offsetX, baseY + 1, z + offsetZ, cropBase + stage);
         }
       }
     }

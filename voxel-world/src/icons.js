@@ -30,7 +30,13 @@ export function getItemIcon(itemId) {
     canvas.width = ICON_SIZE_PX;
     canvas.height = ICON_SIZE_PX;
     const item = getItem(itemId);
-    if (item.blockId !== undefined) {
+    if (item.iconTile) {
+      // 문·사다리·유리판: 블록 그림 한 장을 그대로 (정육면체로 그리면 알아보기 어렵다)
+      drawFlatTile(canvas.getContext('2d'), item.iconTile);
+    } else if (item.blockId !== undefined && BLOCK_INFO[item.blockId].isCross) {
+      // 꽃 같은 식물은 정육면체가 아니라 그림 그대로 보여준다
+      drawFlatTile(canvas.getContext('2d'), BLOCK_INFO[item.blockId].tiles.side);
+    } else if (item.blockId !== undefined && !item.icon) {
       drawBlockCube(canvas.getContext('2d'), BLOCK_INFO[item.blockId]);
     } else {
       drawPixelIcon(canvas.getContext('2d'), item);
@@ -56,6 +62,12 @@ function drawFace(context, tileName, transform, shade) {
     context.fillStyle = `rgba(0, 0, 0, ${shade})`;
     context.fillRect(0, 0, TILE_SIZE_PX, TILE_SIZE_PX);
   }
+}
+
+/** 텍스처 한 칸을 그대로 2배로 키워 그린다. (식물 아이템) */
+function drawFlatTile(context, tileName) {
+  context.imageSmoothingEnabled = false;
+  context.drawImage(atlasCanvas, getTileIndex(tileName) * TILE_SIZE_PX, 0, TILE_SIZE_PX, TILE_SIZE_PX, 0, 0, ICON_SIZE_PX, ICON_SIZE_PX);
 }
 
 function drawBlockCube(context, blockInfo) {
@@ -251,6 +263,255 @@ const ICON_PAINTERS = {
     pixels.set(9, 10, 0x6f8f4a);
     pixels.set(11, 9, 0x6f8f4a);
   },
+  goldenApple: (pixels) => {
+    pixels.fillCircle(7.5, 9.5, 5, 0xf2cf3a);
+    pixels.fillCircle(5.5, 7.5, 1.2, 0xfff7c0);
+    pixels.set(8, 3, HANDLE_DARK);
+    pixels.set(8, 4, HANDLE_DARK);
+    pixels.set(9, 3, 0x4caf50);
+    pixels.set(10, 2, 0x4caf50);
+  },
+  // 다이아몬드: 위가 넓고 아래가 뾰족한 보석 + 빛나는 면
+  gem: (pixels, color) => {
+    for (let y = 4; y <= 12; y++) {
+      const halfWidth = y <= 6 ? 3 + (y - 4) : Math.max(0, 5 - (y - 6) * 0.85);
+      for (let x = Math.ceil(7.5 - halfWidth); x <= Math.floor(7.5 + halfWidth); x++) {
+        pixels.set(x, y, color);
+      }
+    }
+    pixels.set(5, 5, 0xe8fffc);
+    pixels.set(6, 5, 0xe8fffc);
+    pixels.set(5, 6, 0xe8fffc);
+    pixels.fillRect(4, 7, 8, 1, adjustColor(color, -40));
+  },
+  inkSac: (pixels) => {
+    pixels.fillCircle(7.5, 9, 4.5, 0x1e1e2a);
+    pixels.fillRect(6, 3, 3, 3, 0x2e2e3e);
+    pixels.set(6, 8, 0x4a4a5e);
+  },
+  fish: (pixels, color) => {
+    for (let y = 0; y < PIXEL_GRID; y++) {
+      for (let x = 0; x < PIXEL_GRID; x++) {
+        if (Math.hypot((x - 7) / 5, (y - 8) / 3) <= 1) {
+          pixels.set(x, y, color);
+        }
+      }
+    }
+    // 꼬리지느러미와 눈
+    for (let step = 0; step < 3; step++) {
+      pixels.set(12 + step, 8 - step - 1, color);
+      pixels.set(12 + step, 8 + step, color);
+    }
+    pixels.set(12, 8, color);
+    pixels.set(4, 7, 0x111111);
+    pixels.fillRect(5, 10, 5, 1, adjustColor(color, 30));
+  },
+  bucket: (pixels, color, item) => {
+    for (let y = 5; y <= 13; y++) {
+      const inset = Math.floor((y - 5) / 4);
+      for (let x = 3 + inset; x <= 12 - inset; x++) {
+        pixels.set(x, y, color);
+      }
+    }
+    // 손잡이 고리
+    for (let x = 4; x <= 11; x++) {
+      pixels.set(x, x < 6 || x > 9 ? 3 : 2, 0x8a8a8a);
+    }
+    // 물 양동이는 윗부분에 물이 보인다
+    if (item.liquidColor) {
+      pixels.fillRect(4, 5, 8, 2, item.liquidColor);
+    }
+  },
+  // ----- 생활 업데이트 아이콘 -----
+  bow: (pixels) => {
+    // 휜 활대(나무)와 시위(실)
+    for (let step = 0; step <= 10; step++) {
+      const bend = Math.round(Math.sin((step / 10) * Math.PI) * 3);
+      pixels.set(3 + step - bend, 13 - step - bend, step % 2 ? HANDLE_DARK : HANDLE_LIGHT);
+    }
+    for (let step = 0; step <= 10; step++) {
+      pixels.set(3 + step, 13 - step, 0xe8e4d8);
+    }
+  },
+  arrow: (pixels) => {
+    for (let step = 0; step < 10; step++) {
+      pixels.set(3 + step, 12 - step, HANDLE_LIGHT);
+    }
+    // 화살촉(부싯돌)과 깃털
+    pixels.fillRect(12, 2, 2, 2, 0x5a5a5a);
+    pixels.set(11, 2, 0x7a7a7a);
+    pixels.set(14, 4, 0x7a7a7a);
+    pixels.fillRect(2, 12, 2, 2, 0xf0f0f0);
+    pixels.set(1, 12, 0xd8d8d8);
+    pixels.set(3, 14, 0xd8d8d8);
+  },
+  shield: (pixels) => {
+    for (let y = 2; y <= 14; y++) {
+      const inset = y > 10 ? y - 10 : 0;
+      for (let x = 3 + inset; x <= 12 - inset; x++) {
+        const isRim = y === 2 || x === 3 + inset || x === 12 - inset;
+        pixels.set(x, y, isRim ? 0x8a8a8a : 0x9a6a3a);
+      }
+    }
+    pixels.fillRect(7, 3, 2, 10, 0xa8a8a8);
+  },
+  boat: (pixels) => {
+    for (let y = 8; y <= 12; y++) {
+      const inset = y - 8;
+      for (let x = 1 + inset; x <= 14 - inset; x++) {
+        pixels.set(x, y, y === 8 ? HANDLE_DARK : HANDLE_LIGHT);
+      }
+    }
+    pixels.fillRect(1, 6, 1, 2, HANDLE_DARK);
+    pixels.fillRect(14, 6, 1, 2, HANDLE_DARK);
+  },
+  fishingRod: (pixels) => {
+    drawHandle(pixels, 11);
+    // 줄과 미끼
+    for (let y = 4; y <= 11; y++) {
+      pixels.set(13, y, 0xe8e4d8);
+    }
+    pixels.set(13, 12, 0xc8342c);
+  },
+  string: (pixels) => {
+    for (let step = 0; step < 12; step++) {
+      pixels.set(2 + step, 8 + Math.round(Math.sin(step * 0.9) * 2), 0xf0ece4);
+    }
+  },
+  bone: (pixels) => {
+    for (let step = 0; step < 9; step++) {
+      pixels.set(4 + step, 11 - step, 0xf0ece0);
+      pixels.set(4 + step, 12 - step, 0xe0dcd0);
+    }
+    pixels.fillCircle(3.5, 12.5, 1.6, 0xf0ece0);
+    pixels.fillCircle(12.5, 3.5, 1.6, 0xf0ece0);
+  },
+  gunpowder: (pixels) => {
+    pixels.fillCircle(8, 10, 4.5, 0x5a5a5a);
+    pixels.fillCircle(6, 8, 2, 0x7a7a7a);
+    pixels.set(10, 11, 0x3a3a3a);
+  },
+  feather: (pixels) => {
+    for (let step = 0; step < 11; step++) {
+      pixels.set(3 + step, 13 - step, 0xd8d8d8);
+      pixels.set(4 + step, 13 - step, step > 2 ? 0xf4f4f4 : 0xd8d8d8);
+      pixels.set(3 + step, 12 - step, step > 2 && step < 10 ? 0xf4f4f4 : null);
+    }
+  },
+  flint: (pixels) => {
+    pixels.fillCircle(7.5, 8.5, 4.5, 0x3a3a3e);
+    pixels.fillRect(6, 6, 2, 2, 0x5a5a62);
+  },
+  carrot: (pixels, color, item) => {
+    // 비스듬한 주황 뿌리 + 초록 잎 (황금 당근은 금색)
+    const rootColor = item?.id === 'golden_carrot' ? 0xf2cf3a : 0xf0862a;
+    for (let step = 0; step < 9; step++) {
+      const width = step < 3 ? 1 : 2;
+      pixels.fillRect(3 + step, 12 - step, width, 2, rootColor);
+    }
+    pixels.set(6, 9, adjustColor(rootColor, -40));
+    pixels.set(9, 6, adjustColor(rootColor, -40));
+    pixels.fillRect(12, 2, 2, 2, 0x4fa83a);
+    pixels.set(14, 1, 0x4fa83a);
+    pixels.set(11, 1, 0x3f8a2a);
+  },
+  potato: (pixels, color) => {
+    pixels.fillCircle(7.5, 8.5, 4.6, color);
+    pixels.fillCircle(9, 7.5, 3.2, color);
+    pixels.set(6, 8, adjustColor(color, -50));
+    pixels.set(9, 10, adjustColor(color, -50));
+    pixels.set(10, 6, adjustColor(color, -40));
+  },
+  leather: (pixels) => {
+    pixels.fillRect(3, 4, 10, 9, 0xa8643a);
+    pixels.fillRect(2, 6, 12, 5, 0xa8643a);
+    pixels.set(3, 4, null);
+    pixels.set(12, 12, null);
+    pixels.set(6, 7, 0x8a4a2a);
+    pixels.set(10, 9, 0x8a4a2a);
+  },
+  paper: (pixels) => {
+    pixels.fillRect(4, 2, 8, 12, 0xf4f4ec);
+    for (const y of [5, 7, 9, 11]) {
+      pixels.fillRect(5, y, 6, 1, 0xc8c8c0);
+    }
+  },
+  book: (pixels) => {
+    pixels.fillRect(3, 3, 10, 11, 0x8a4a2a);
+    pixels.fillRect(11, 4, 2, 9, 0xf0ece0);
+    pixels.fillRect(3, 3, 1, 11, 0x6a3418);
+    pixels.fillRect(5, 6, 4, 1, 0xd8b84a);
+  },
+  shard: (pixels, color) => {
+    for (let step = 0; step < 6; step++) {
+      pixels.fillRect(6 + (step % 2), 3 + step * 2, 3, 2, step % 2 ? adjustColor(color, -30) : color);
+    }
+    pixels.set(7, 4, 0xffffff);
+  },
+  starCore: (pixels, color) => {
+    // 네 갈래 별 + 빛나는 가운데
+    pixels.fillCircle(7.5, 7.5, 3.2, color);
+    pixels.fillRect(7, 1, 2, 14, adjustColor(color, -20));
+    pixels.fillRect(1, 7, 14, 2, adjustColor(color, -20));
+    pixels.fillCircle(7.5, 7.5, 1.6, 0xffffff);
+  },
+  redstone: (pixels) => {
+    pixels.fillCircle(7.5, 10, 4.5, 0xb8140e);
+    pixels.fillCircle(7, 8, 2.5, 0xe8281a);
+    pixels.set(5, 11, 0x7a0a06);
+    pixels.set(10, 10, 0xff5a4a);
+  },
+  // 염료: 작은 가루 주머니 모양 (색은 item.color)
+  dye: (pixels, color) => {
+    pixels.fillCircle(7.5, 9.5, 4.5, color);
+    pixels.fillRect(6, 4, 4, 2, adjustColor(color, -30));
+    pixels.fillRect(7, 3, 2, 1, 0x8a6a42);
+    pixels.set(6, 8, adjustColor(color, 50));
+  },
+  boneMeal: (pixels) => {
+    pixels.fillCircle(7.5, 9.5, 4.5, 0xeeeee4);
+    pixels.set(5, 8, 0xc8c8bc);
+    pixels.set(9, 11, 0xc8c8bc);
+    pixels.set(8, 7, 0xffffff);
+  },
+  cocoaBeans: (pixels) => {
+    pixels.fillCircle(6, 9, 3, 0x7a4a24);
+    pixels.fillCircle(10, 8, 3, 0x8a5a2c);
+    pixels.set(10, 8, 0x5a3418);
+    pixels.set(6, 9, 0x5a3418);
+  },
+  shears: (pixels, color) => {
+    // 두 날이 X 자로 겹치고 손잡이는 아래쪽
+    for (let step = 0; step < 7; step++) {
+      pixels.set(8 + step, 7 - step, color);
+      pixels.set(9 + step, 8 - step, adjustColor(color, -30));
+    }
+    pixels.fillRect(8, 7, 2, 2, 0x5a5a5a);
+    pixels.fillCircle(5, 11, 2.2, 0x9a3a2a);
+    pixels.fillCircle(10, 12, 2.2, 0x9a3a2a);
+    pixels.set(5, 11, null);
+    pixels.set(10, 12, null);
+  },
+  melonSlice: (pixels, color, item) => {
+    for (let y = 4; y <= 12; y++) {
+      for (let x = 2; x <= 13; x++) {
+        const distance = Math.hypot((x - 7.5) / 6, (y - 12) / 8);
+        if (distance <= 1 && y <= 12) {
+          pixels.set(x, y, distance > 0.85 ? 0x3f7a22 : distance > 0.75 ? 0xd8f0b0 : 0xe8443a);
+        }
+      }
+    }
+    pixels.set(6, 9, 0x111111);
+    pixels.set(9, 8, 0x111111);
+    // 반짝이는 수박: 금빛 테두리
+    if (item?.isGlistering) {
+      for (let x = 2; x <= 13; x++) {
+        pixels.set(x, 12, 0xf2cf3a);
+      }
+      pixels.set(4, 7, 0xfff0a0);
+      pixels.set(11, 6, 0xfff0a0);
+    }
+  },
   helmet: (pixels, color) => {
     pixels.fillRect(3, 4, 10, 6, color);
     pixels.fillRect(5, 7, 6, 3, null);
@@ -270,6 +531,66 @@ const ICON_PAINTERS = {
     pixels.fillRect(2, 12, 5, 2, color);
     pixels.fillRect(10, 8, 4, 4, color);
     pixels.fillRect(9, 12, 5, 2, color);
+  },  // ----- 네더·물약 -----
+  flintSteel: (pixels) => {
+    // 쇠고리(C 모양) + 부싯돌
+    pixels.fillRect(3, 3, 6, 2, 0xb8b8b8);
+    pixels.fillRect(3, 3, 2, 7, 0xb8b8b8);
+    pixels.fillRect(3, 8, 6, 2, 0x8a8a8a);
+    pixels.fillRect(9, 8, 4, 5, 0x3a3a3e);
+    pixels.fillRect(10, 9, 2, 2, 0x5a5a60);
+  },
+  rod: (pixels, color) => {
+    for (let step = 0; step < 11; step++) {
+      pixels.set(3 + step, 13 - step, color);
+      pixels.set(4 + step, 13 - step, adjustColor(color, -40));
+    }
+  },
+  powder: (pixels, color) => {
+    pixels.fillCircle(7.5, 10, 4.5, color);
+    pixels.fillCircle(6, 8.5, 2, adjustColor(color, 30));
+    pixels.set(10, 11, adjustColor(color, -40));
+    pixels.set(5, 12, adjustColor(color, -40));
+  },
+  magmaCream: (pixels) => {
+    pixels.fillCircle(7.5, 8.5, 4.5, 0xe8a020);
+    pixels.fillCircle(7.5, 8.5, 2.2, 0x8a2a10);
+    pixels.set(6, 6, 0xffe080);
+  },
+  nugget: (pixels, color) => {
+    pixels.fillRect(5, 6, 6, 5, color);
+    pixels.fillRect(6, 5, 4, 7, color);
+    pixels.set(6, 6, 0xffffff);
+  },
+  quartz: (pixels) => {
+    pixels.fillRect(5, 3, 6, 10, 0xece4dc);
+    pixels.fillRect(7, 2, 2, 12, 0xd8ccc0);
+    pixels.set(6, 4, 0xffffff);
+  },
+  wart: (pixels) => {
+    pixels.fillCircle(6, 8, 3.2, 0xa8222a);
+    pixels.fillCircle(10, 9, 2.6, 0x8a1a22);
+    pixels.fillRect(7, 11, 2, 3, 0x6a1218);
+  },
+  bottle: (pixels) => {
+    pixels.fillRect(6, 2, 4, 2, 0x8a6538);
+    pixels.fillRect(7, 4, 2, 3, 0xc8e0f0);
+    pixels.fillCircle(7.5, 10.5, 4, 0xc8e0f0);
+    pixels.fillCircle(7.5, 10.5, 2.5, 0xe8f4fc);
+  },
+  // 물약: 병 속에 효과 색 물 (color)
+  potion: (pixels, color) => {
+    pixels.fillRect(6, 2, 4, 2, 0x8a6538);
+    pixels.fillRect(7, 4, 2, 3, 0xc8e0f0);
+    pixels.fillCircle(7.5, 10.5, 4, 0xc8e0f0);
+    pixels.fillCircle(7.5, 11, 3.2, color);
+    pixels.set(6, 9, 0xffffff);
+  },
+  scrap: (pixels, color) => {
+    pixels.fillRect(3, 6, 10, 6, color);
+    pixels.fillRect(5, 4, 6, 9, adjustColor(color, -20));
+    pixels.set(6, 6, 0xd8d0f0);
+    pixels.set(9, 9, 0xd8d0f0);
   },
 };
 
@@ -281,7 +602,7 @@ function adjustColor(hexColor, amount) {
 
 function drawPixelIcon(context, item) {
   const pixels = createPixelCanvas();
-  ICON_PAINTERS[item.icon](pixels, item.color ?? 0xcccccc);
+  ICON_PAINTERS[item.icon](pixels, item.color ?? 0xcccccc, item);
 
   // 명암: 위가 비어 있으면 밝게, 아래가 비어 있으면 어둡게 → 입체감
   const shaded = pixels.colors.map((color, index) => {

@@ -1,6 +1,6 @@
 /**
  * inventory-screen.js
- * 역할: 가방 화면. 아이템 칸 옮기기, 갑옷 입기, 격자 조합(가방 2×2 · 작업대 3×3), 레시피 북, 화로, 크리에이티브 목록.
+ * 역할: 가방 화면. 아이템 칸 옮기기, 갑옷 입기, 격자 조합(가방 2×2 · 작업대 3×3), 레시피 북, 화로, 상자, 마법 부여대, 크리에이티브 목록.
  * 사용처: game.js
  * 의존: config.js, items.js, recipes.js, inventory.js, furnace.js, ui.js, icons.js
  *
@@ -10,6 +10,11 @@
  *   Shift+좌클릭: 단축바 ↔ 가방, 갑옷은 바로 입기, 화로가 열려 있으면 재료·연료 칸으로
  *   결과 칸 클릭: 1번 만들기 · Shift+클릭: 가능한 만큼 만들어 가방에 넣기
  *   창 바깥 클릭: 들고 있던 아이템을 버린다
+ *   들고 우클릭 드래그: 지나가는 칸마다 1개씩 놓기
+ *   들고 좌클릭 드래그: 지나간 칸들에 고르게 나눠 놓기 (손을 뗄 때)
+ *   Shift+좌클릭 드래그: 지나가는 칸마다 빠른 이동
+ *   더블클릭: 같은 아이템을 손에 모으기 (한 묶음까지)
+ *   칸 위에서 1~9: 그 칸과 단축바 칸 바꾸기 · Q: 1개 버리기 (Ctrl+Q: 묶음째)
  */
 import { CONFIG } from './config.js';
 import { getItem, ITEMS, ARMOR_SLOTS, ARMOR_SLOT_LABELS } from './items.js';
@@ -18,16 +23,20 @@ import {
 } from './recipes.js';
 import { HOTBAR_SIZE, SLOT_COUNT, createStack, canMergeStacks } from './inventory.js';
 import { isFuel, isSmeltable } from './furnace.js';
+import { isBrewingIngredient, isBottleItem, BOTTLE_SLOTS, BREWING_FUEL } from './brewing.js';
 import { createSlotElement, renderSlot, getRequiredElement } from './ui.js';
 import { getItemIcon } from './icons.js';
 import { PlayerPreview } from './player-model.js';
+import { CHEST_SLOT_COUNT } from './chests.js';
+import { rollEnchantOptions, getEnchantmentLabel, getApplicableEnchantments } from './enchantments.js';
 
 const MAX_CRAFT_REPEAT = 64;       // Shift+클릭으로 한 번에 만드는 최대 횟수
 const PREVIEW_ICON_PX = 16;
 
 export class InventoryScreen {
   /**
-   * @param {{onDropStack: (stack: object) => void, onFurnaceChange: () => void, onCrafted: () => void}} callbacks
+   * @param {{onDropStack: Function, onFurnaceChange: Function, onCrafted: Function, onChestChange?: Function,
+   *   onSmeltTaken?: (itemId: string, count: number) => void, onEnchanted?: Function}} callbacks
    * @param {THREE.Material} blockItemMaterial - 캐릭터 미리보기에서 손에 든 블록 재질
    */
   constructor(callbacks, blockItemMaterial) {
@@ -66,6 +75,9 @@ export class InventoryScreen {
     this.craftRecipe = null;
     this.recipeBook = null;
     this.slotViews = [];   // { element, ref } — 다시 그릴 칸 목록
+    this.hoveredRef = null;  // 마우스를 올린 칸 (숫자키·Q 용)
+    this.drag = null;        // 드래그 중: { mode: 'one' | 'split' | 'quick', views: [{element, ref}] }
+    window.addEventListener('mouseup', () => this.finishDrag());
 
     this.screen.addEventListener('mousemove', (event) => {
       this.moveCursor(event);
@@ -86,8 +98,10 @@ export class InventoryScreen {
    * @param {{inventory: object, isCreative: boolean, gridSize: number, furnace: object|null, getHeldItemId: () => string|null}} options
    *   gridSize: 2 = 가방(E), 3 = 작업대 / getHeldItemId: 캐릭터 미리보기가 손에 들 아이템
    */
-  open({ inventory, isCreative, gridSize, furnace, getHeldItemId }) {
-    Object.assign(this, { inventory, isCreative, gridSize, furnace, getHeldItemId, isOpen: true });
+  open({ inventory, isCreative, gridSize, furnace, getHeldItemId, chest = null, enchanting = null, brewing = null }) {
+    // chest: 상자 칸 배열 / enchanting: { getLevel(), spendLevels(n), getSeed() } 마법 부여대 / brewing: 양조대 상태
+    Object.assign(this, { inventory, isCreative, gridSize, furnace, getHeldItemId, chest, enchanting, brewing, isOpen: true });
+    this.enchantStack = null;
     this.craftGrid = new Array(gridSize * gridSize).fill(null);
     this.craftRecipe = null;
     this.screen.classList.remove('is-hidden');
@@ -100,12 +114,17 @@ export class InventoryScreen {
 
   /** E 로 연 내 가방인지 (작업대·화로가 아니면 캐릭터와 갑옷 칸을 보여준다) */
   isPlayerInventory() {
-    return !this.furnace && this.gridSize === 2;
+    return !this.furnace && !this.chest && !this.enchanting && !this.brewing && this.gridSize === 2;
+  }
+
+  /** 작업대·가방처럼 조합 격자가 있는 화면인지 */
+  hasCraftingGrid() {
+    return !this.furnace && !this.chest && !this.enchanting && !this.brewing;
   }
 
   /** 왼쪽 패널: 크리에이티브 목록은 항상, 레시피 북은 버튼으로 열고 닫는다. 화로에서는 숨긴다 */
   updateSidePanelVisibility() {
-    const hasRecipeBook = !this.furnace && !this.isCreativePalette() && !this.isCreative;
+    const hasRecipeBook = this.hasCraftingGrid() && !this.isCreativePalette() && !this.isCreative;
     const isVisible = this.isCreativePalette() || (hasRecipeBook && this.isRecipeBookOpen);
     this.sidePanel.classList.toggle('is-hidden', !isVisible);
     this.recipeBookToggle.classList.toggle('is-hidden', !hasRecipeBook);
@@ -118,10 +137,17 @@ export class InventoryScreen {
       return;
     }
     this.returnCraftGrid();
+    // 마법 부여대에 올려 둔 아이템은 가방으로 돌려놓는다
+    if (this.enchantStack) {
+      this.returnToInventory(this.enchantStack);
+      this.enchantStack = null;
+    }
     if (this.cursor && !this.isCreativePalette()) {
       this.returnToInventory(this.cursor);
     }
     this.cursor = null;
+    this.drag = null;
+    this.hoveredRef = null;
     this.isOpen = false;
     this.preview.stop();
     this.screen.classList.add('is-hidden');
@@ -129,7 +155,7 @@ export class InventoryScreen {
 
   /** 크리에이티브에서 E 로 연 화면 (조합 대신 아이템 목록) */
   isCreativePalette() {
-    return this.isCreative && this.gridSize === 2 && !this.furnace;
+    return this.isCreative && this.gridSize === 2 && this.hasCraftingGrid();
   }
 
   /** 아이템을 가방에 넣고, 남으면 버린다. */
@@ -174,6 +200,51 @@ export class InventoryScreen {
     };
   }
 
+  /** 양조대 칸: 재료·연료(불꽃 가루)·병 3개 */
+  createBrewingRef(slotName) {
+    return {
+      kind: 'brewing',
+      get: () => this.brewing[slotName],
+      set: (stack) => {
+        this.brewing[slotName] = stack && stack.count > 0 ? stack : null;
+        this.callbacks.onBrewingChange?.();
+      },
+      accepts: (stack) => {
+        if (slotName === 'ingredient') {
+          return isBrewingIngredient(stack.itemId);
+        }
+        if (slotName === 'fuel') {
+          return stack.itemId === BREWING_FUEL;
+        }
+        return isBottleItem(stack.itemId);
+      },
+    };
+  }
+
+  createChestRef(slotIndex) {
+    return {
+      kind: 'chest',
+      get: () => this.chest[slotIndex],
+      set: (stack) => {
+        this.chest[slotIndex] = stack && stack.count > 0 ? stack : null;
+        this.callbacks.onChestChange?.();
+      },
+      accepts: () => true,
+    };
+  }
+
+  /** 마법 부여대 칸: 마법을 붙일 수 있고 아직 마법이 없는 아이템 하나만 */
+  createEnchantRef() {
+    return {
+      kind: 'enchant',
+      get: () => this.enchantStack,
+      set: (stack) => {
+        this.enchantStack = stack && stack.count > 0 ? stack : null;
+      },
+      accepts: (stack) => getApplicableEnchantments(stack.itemId).length > 0 && !stack.enchantments && stack.count === 1,
+    };
+  }
+
   createCraftRef(cellIndex) {
     return {
       kind: 'craft',
@@ -199,13 +270,23 @@ export class InventoryScreen {
   /** 칸 요소를 만들고 클릭을 연결한다. */
   addSlotView(container, ref, extraClass = '') {
     const element = createSlotElement(extraClass);
+    const view = { element, ref };
     element.addEventListener('mousedown', (event) => {
       event.preventDefault();
-      this.handleSlotClick(ref, event.button, event.shiftKey);
+      this.handleSlotMouseDown(view, event);
       this.render();
     });
+    element.addEventListener('mouseenter', () => {
+      this.hoveredRef = ref;
+      this.handleSlotEnter(view);
+    });
+    element.addEventListener('mouseleave', () => {
+      if (this.hoveredRef === ref) {
+        this.hoveredRef = null;
+      }
+    });
     container.append(element);
-    this.slotViews.push({ element, ref });
+    this.slotViews.push(view);
     return element;
   }
 
@@ -240,6 +321,12 @@ export class InventoryScreen {
 
     if (this.furnace) {
       this.buildFurnacePanel();
+    } else if (this.chest) {
+      this.buildChestPanel();
+    } else if (this.enchanting) {
+      this.buildEnchantPanel();
+    } else if (this.brewing) {
+      this.buildBrewingPanel();
     } else {
       this.buildCraftingPanel();
       if (this.isCreativePalette()) {
@@ -281,6 +368,45 @@ export class InventoryScreen {
     }
   }
 
+  buildBrewingPanel() {
+    this.windowTitle.textContent = '양조대';
+    this.stationTitle.textContent = '물약 만들기';
+    const panel = document.createElement('div');
+    panel.className = 'brew-panel';
+    panel.innerHTML = `
+      <div class="brew-top">
+        <div class="brew-fuel"></div>
+        <div class="brew-progress"><div class="brew-progress-fill"></div></div>
+        <div class="brew-ingredient"></div>
+      </div>
+      <div class="brew-bottles"></div>`;
+    this.stationArea.append(panel);
+    this.addSlotView(panel.querySelector('.brew-fuel'), this.createBrewingRef('fuel'));
+    this.addSlotView(panel.querySelector('.brew-ingredient'), this.createBrewingRef('ingredient'));
+    for (const slotName of BOTTLE_SLOTS) {
+      this.addSlotView(panel.querySelector('.brew-bottles'), this.createBrewingRef(slotName));
+    }
+    const help = document.createElement('p');
+    help.className = 'station-help';
+    help.textContent = `왼쪽: 불꽃 가루(연료) · 오른쪽: 재료 · 아래: 병 3개 · 한 번 ${CONFIG.BREW_TIME_SEC}초. 물병 + 지옥 사마귀 → 어색한 물약 → 설탕·황금 당근·불꽃 가루·마그마 크림·반짝이는 수박·별 조각`;
+    this.stationArea.append(help);
+    this.brewingStatus = document.createElement('p');
+    this.brewingStatus.className = 'station-help';
+    this.stationArea.append(this.brewingStatus);
+  }
+
+  /** 양조 진행 막대와 남은 연료 */
+  updateBrewingProgress() {
+    if (!this.isOpen || !this.brewing) {
+      return;
+    }
+    const fill = this.stationArea.querySelector('.brew-progress-fill');
+    fill.style.height = `${(this.brewing.brewSec / CONFIG.BREW_TIME_SEC) * 100}%`;
+    this.brewingStatus.textContent = this.brewing.brewSec > 0
+      ? `🫧 끓는 중… (연료 ${this.brewing.fuelCharges}회 남음)`
+      : `연료 ${this.brewing.fuelCharges}회 남음 — 재료와 맞는 병이 있으면 끓기 시작합니다`;
+  }
+
   buildFurnacePanel() {
     this.windowTitle.textContent = '화로';
     this.stationTitle.textContent = '굽기';
@@ -300,11 +426,83 @@ export class InventoryScreen {
     this.addSlotView(panel.querySelector('.furnace-output'), this.createFurnaceRef('output'), 'output-slot');
     const help = document.createElement('p');
     help.className = 'station-help';
-    help.textContent = `위: 구울 재료(철광석·조약돌·통나무·생고기) · 아래: 연료(석탄·숯·나무) · 1개 = ${CONFIG.SMELT_TIME_SEC}초`;
+    help.textContent = `위: 구울 재료(철광석·금광석·조약돌·모래·통나무·생고기·생선) · 아래: 연료(석탄·숯·나무) · 1개 = ${CONFIG.SMELT_TIME_SEC}초`;
     this.stationArea.append(help);
     this.furnaceStatus = document.createElement('p');
     this.furnaceStatus.className = 'station-help';
     this.stationArea.append(this.furnaceStatus);
+  }
+
+  buildChestPanel() {
+    this.windowTitle.textContent = '가방';
+    this.stationTitle.textContent = `보관함 (${CHEST_SLOT_COUNT}칸)`;
+    const grid = document.createElement('div');
+    grid.className = 'slot-grid chest-grid';
+    for (let slotIndex = 0; slotIndex < CHEST_SLOT_COUNT; slotIndex++) {
+      this.addSlotView(grid, this.createChestRef(slotIndex));
+    }
+    const help = document.createElement('p');
+    help.className = 'station-help';
+    help.textContent = 'Shift+클릭: 가방 ↔ 상자 바로 옮기기 · 상자를 부수면 안의 물건이 쏟아집니다';
+    this.stationArea.append(grid, help);
+  }
+
+  /** 마법 부여대: 아이템 칸 1개 + 선택지 3개 (경험치 레벨을 써서 마법을 붙인다) */
+  buildEnchantPanel() {
+    this.windowTitle.textContent = '가방';
+    this.stationTitle.textContent = '마법 부여';
+    const panel = document.createElement('div');
+    panel.className = 'enchant-panel';
+    const slotBox = document.createElement('div');
+    slotBox.className = 'enchant-slot';
+    this.addSlotView(slotBox, this.createEnchantRef());
+    this.enchantOptionsBox = document.createElement('div');
+    this.enchantOptionsBox.className = 'enchant-options';
+    panel.append(slotBox, this.enchantOptionsBox);
+    const help = document.createElement('p');
+    help.className = 'station-help';
+    help.textContent = '도구·무기·갑옷·활을 올려놓고 마법을 고르세요. 경험치는 몹 사냥·광석 캐기·굽기·번식·낚시로 모읍니다.';
+    this.stationArea.append(panel, help);
+  }
+
+  /** 마법 부여 선택지 버튼을 다시 그린다. */
+  renderEnchantOptions() {
+    if (!this.enchanting || !this.enchantOptionsBox) {
+      return;
+    }
+    const options = this.enchantStack ? rollEnchantOptions(this.enchantStack.itemId, this.enchanting.getSeed()) : [];
+    const playerLevel = this.enchanting.getLevel();
+    const buttons = options.map((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const canAfford = this.isCreative || playerLevel >= option.requiredLevel;
+      button.className = `enchant-option${canAfford ? '' : ' is-locked'}`;
+      button.innerHTML = `<strong>${getEnchantmentLabel(option.enchantmentId, option.level)}</strong><span>레벨 ${option.cost} 사용 · ${option.requiredLevel} 이상 필요</span>`;
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        if (canAfford && this.enchantStack) {
+          this.applyEnchant(option);
+        }
+      });
+      return button;
+    });
+    if (buttons.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'station-help';
+      empty.textContent = '왼쪽 칸에 마법을 붙일 아이템을 올려놓으세요.';
+      buttons.push(empty);
+    }
+    this.enchantOptionsBox.replaceChildren(...buttons);
+  }
+
+  /** 고른 마법을 붙이고 레벨을 쓴다. */
+  applyEnchant(option) {
+    this.enchantStack.enchantments = { [option.enchantmentId]: option.level };
+    if (!this.isCreative) {
+      this.enchanting.spendLevels(option.cost);
+    }
+    this.callbacks.onEnchanted?.(this.enchantStack, option);
+    this.render();
   }
 
   buildCreativePalette() {
@@ -332,6 +530,167 @@ export class InventoryScreen {
   }
 
   // ===== 3. 클릭 처리 =====
+
+  /** 드래그로 놓을 수 있는 칸인지 (결과 칸 제외, 비었거나 같은 아이템이 덜 찬 칸) */
+  canDragInto(ref, stack) {
+    if (ref.isOutput || ref.kind === 'craftOutput' || !ref.accepts(stack)) {
+      return false;
+    }
+    const slotStack = ref.get();
+    return !slotStack || (canMergeStacks(slotStack, stack) && slotStack.count < getItem(stack.itemId).maxStack);
+  }
+
+  /** 칸을 누른 순간: 더블클릭 모으기 → 드래그 시작 → 보통 클릭 순서로 처리한다. */
+  handleSlotMouseDown(view, event) {
+    const { ref } = view;
+    const isOrdinarySlot = ref.kind !== 'craftOutput' && !ref.isOutput;
+    // 더블클릭: 방금 집은 아이템과 같은 것을 손에 모은다
+    if (event.button === 0 && event.detail >= 2 && this.cursor && !event.shiftKey && isOrdinarySlot && !ref.get()) {
+      this.gatherToCursor();
+      return;
+    }
+    if (event.button === 0 && event.shiftKey && !this.cursor && isOrdinarySlot) {
+      this.drag = { mode: 'quick', views: [view] };
+      this.quickMove(ref);
+      return;
+    }
+    if (this.cursor && isOrdinarySlot && this.canDragInto(ref, this.cursor)) {
+      if (event.button === 2) {
+        this.drag = { mode: 'one', views: [view] };
+        this.handleRightClick(ref, ref.get());
+        return;
+      }
+      if (event.button === 0) {
+        // 좌클릭은 손을 뗄 때 나눈다 (한 칸만 지나갔으면 보통 클릭과 같다)
+        this.drag = { mode: 'split', views: [view] };
+        view.element.classList.add('is-drag-target');
+        return;
+      }
+    }
+    this.handleSlotClick(ref, event.button, event.shiftKey);
+  }
+
+  /** 드래그 중 다른 칸에 마우스가 들어왔을 때 */
+  handleSlotEnter(view) {
+    const drag = this.drag;
+    if (!drag || drag.views.some((visited) => visited.ref === view.ref)) {
+      return;
+    }
+    if (drag.mode === 'quick') {
+      if (view.ref.kind !== 'craftOutput' && !view.ref.isOutput && view.ref.get()) {
+        drag.views.push(view);
+        this.quickMove(view.ref);
+        this.render();
+      }
+      return;
+    }
+    if (!this.cursor || !this.canDragInto(view.ref, this.cursor)) {
+      return;
+    }
+    if (drag.mode === 'one') {
+      drag.views.push(view);
+      this.handleRightClick(view.ref, view.ref.get());
+      this.render();
+    } else if (drag.mode === 'split' && drag.views.length < this.cursor.count) {
+      drag.views.push(view);
+      view.element.classList.add('is-drag-target');
+    }
+  }
+
+  /** 마우스를 뗐을 때: 좌클릭 드래그면 지나간 칸들에 고르게 나눈다. */
+  finishDrag() {
+    const drag = this.drag;
+    this.drag = null;
+    if (!drag || drag.mode !== 'split' || !this.isOpen) {
+      return;
+    }
+    for (const { element } of drag.views) {
+      element.classList.remove('is-drag-target');
+    }
+    if (!this.cursor) {
+      return;
+    }
+    if (drag.views.length === 1) {
+      this.handleLeftClick(drag.views[0].ref, drag.views[0].ref.get());
+    } else {
+      const cursor = this.cursor;
+      const maxStack = getItem(cursor.itemId).maxStack;
+      const share = Math.floor(cursor.count / drag.views.length);
+      for (const { ref } of drag.views) {
+        const slotStack = ref.get();
+        const room = maxStack - (slotStack?.count ?? 0);
+        const placed = Math.min(share, room);
+        if (placed <= 0) {
+          continue;
+        }
+        cursor.count -= placed;
+        ref.set(slotStack ? { ...slotStack, count: slotStack.count + placed } : createStack(cursor.itemId, placed, cursor.durability, cursor.enchantments));
+      }
+      this.cursor = cursor.count > 0 ? cursor : null;
+    }
+    this.render();
+  }
+
+  /** 더블클릭: 가방·격자에서 손에 든 것과 같은 아이템을 한 묶음까지 모은다. (덜 찬 칸부터) */
+  gatherToCursor() {
+    const cursor = this.cursor;
+    const maxStack = getItem(cursor.itemId).maxStack;
+    const refs = this.slotViews.map((view) => view.ref)
+      .filter((ref) => ref.kind === 'inventory' || ref.kind === 'craft' || ref.kind === 'chest')
+      .filter((ref) => canMergeStacks(ref.get(), cursor))
+      .sort((first, second) => first.get().count - second.get().count);
+    for (const ref of refs) {
+      if (cursor.count >= maxStack) {
+        break;
+      }
+      const slotStack = ref.get();
+      const moved = Math.min(slotStack.count, maxStack - cursor.count);
+      cursor.count += moved;
+      ref.set(slotStack.count - moved > 0 ? { ...slotStack, count: slotStack.count - moved } : null);
+    }
+  }
+
+  /**
+   * 마우스를 올린 칸에서 누른 키 (game.js 가 가방이 열려 있을 때 넘겨준다)
+   * Digit1~9: 그 칸과 단축바 칸을 바꾼다 · KeyQ: 1개(Ctrl 이면 묶음째) 버린다
+   */
+  handleKey(code, isCtrl) {
+    const ref = this.hoveredRef;
+    if (!ref || this.cursor) {
+      return;
+    }
+    if (code.startsWith('Digit')) {
+      const hotbarIndex = Number(code.slice(5)) - 1;
+      if (hotbarIndex < 0 || hotbarIndex >= HOTBAR_SIZE || ref.kind === 'craftOutput') {
+        return;
+      }
+      const hotbarRef = this.createInventoryRef(hotbarIndex);
+      if (hotbarRef.get() === ref.get() || (ref.kind === 'inventory' && ref.index === hotbarIndex)) {
+        return;
+      }
+      const fromSlot = ref.get();
+      const fromHotbar = hotbarRef.get();
+      if (fromHotbar && !ref.accepts(fromHotbar)) {
+        return;
+      }
+      if (ref.isOutput && fromHotbar) {
+        return;
+      }
+      ref.set(fromHotbar);
+      hotbarRef.set(fromSlot);
+    } else if (code === 'KeyQ') {
+      const slotStack = ref.get();
+      if (!slotStack || ref.kind === 'craftOutput') {
+        return;
+      }
+      const dropCount = isCtrl ? slotStack.count : 1;
+      this.callbacks.onDropStack({ ...slotStack, count: dropCount });
+      ref.set(slotStack.count - dropCount > 0 ? { ...slotStack, count: slotStack.count - dropCount } : null);
+    } else {
+      return;
+    }
+    this.render();
+  }
 
   handleSlotClick(ref, button, isShift) {
     if (ref.kind === 'craftOutput') {
@@ -365,7 +724,11 @@ export class InventoryScreen {
     } else if (canMergeStacks(this.cursor, slotStack) && this.cursor.count + slotStack.count <= getItem(slotStack.itemId).maxStack) {
       this.cursor.count += slotStack.count;
       ref.set(null);
+    } else {
+      return;
     }
+    // 화로에서 꺼내면 경험치를 받는다 (마인크래프트와 같음)
+    this.callbacks.onSmeltTaken?.(slotStack.itemId, slotStack.count);
   }
 
   handleLeftClick(ref, slotStack) {
@@ -412,7 +775,7 @@ export class InventoryScreen {
       if (cursor.count <= 0) {
         this.cursor = null;
       }
-      ref.set(createStack(cursor.itemId, 1, cursor.durability));
+      ref.set(createStack(cursor.itemId, 1, cursor.durability, cursor.enchantments));
     } else if (canMergeStacks(cursor, slotStack) && slotStack.count < getItem(slotStack.itemId).maxStack) {
       cursor.count -= 1;
       if (cursor.count <= 0) {
@@ -430,10 +793,46 @@ export class InventoryScreen {
       return;
     }
     if (ref.kind !== 'inventory') {
-      // 갑옷·화로·조합 칸 → 가방
+      // 갑옷·화로·조합·상자 칸 → 가방
       const leftover = this.inventory.addStack(stack);
       ref.set(leftover > 0 ? { ...stack, count: leftover } : null);
+      if (ref.kind === 'furnace' && ref.isOutput && stack.count > leftover) {
+        this.callbacks.onSmeltTaken?.(stack.itemId, stack.count - leftover);
+      }
       return;
+    }
+    // 상자가 열려 있으면 가방 → 상자
+    if (this.chest) {
+      const leftover = this.moveIntoSlots(stack, this.chest);
+      ref.set(leftover > 0 ? { ...stack, count: leftover } : null);
+      this.callbacks.onChestChange?.();
+      return;
+    }
+    // 마법 부여대가 열려 있으면 마법을 붙일 수 있는 아이템을 올린다
+    if (this.enchanting && !this.enchantStack && this.createEnchantRef().accepts(stack)) {
+      this.enchantStack = stack;
+      ref.set(null);
+      return;
+    }
+    // 양조대가 열려 있으면 연료·재료·병 칸으로
+    if (this.brewing) {
+      const targetName = stack.itemId === BREWING_FUEL && (!this.brewing.fuel || canMergeStacks(this.brewing.fuel, stack)) ? 'fuel'
+        : isBrewingIngredient(stack.itemId) ? 'ingredient'
+          : isBottleItem(stack.itemId) ? BOTTLE_SLOTS.find((slotName) => !this.brewing[slotName]) : null;
+      if (targetName) {
+        const target = this.brewing[targetName];
+        if (!target) {
+          const moved = isBottleItem(stack.itemId) ? 1 : stack.count;
+          this.brewing[targetName] = { ...stack, count: moved };
+          ref.set(stack.count - moved > 0 ? { ...stack, count: stack.count - moved } : null);
+        } else if (canMergeStacks(target, stack)) {
+          const moved = Math.min(stack.count, getItem(stack.itemId).maxStack - target.count);
+          target.count += moved;
+          ref.set(stack.count - moved > 0 ? { ...stack, count: stack.count - moved } : null);
+        }
+        this.callbacks.onBrewingChange?.();
+        return;
+      }
     }
     const armorSlot = getItem(stack.itemId).armor?.slot;
     if (armorSlot && !this.isCreative) {
@@ -470,6 +869,29 @@ export class InventoryScreen {
     this.callbacks.onFurnaceChange();
   }
 
+  /**
+   * 칸 배열(상자)에 넣는다. 같은 아이템 칸 먼저, 그다음 빈칸.
+   * @returns {number} 못 넣은 개수
+   */
+  moveIntoSlots(stack, slots) {
+    const maxStack = getItem(stack.itemId).maxStack;
+    let remaining = stack.count;
+    for (let index = 0; index < slots.length && remaining > 0; index++) {
+      if (canMergeStacks(slots[index], stack) && slots[index].count < maxStack) {
+        const moved = Math.min(remaining, maxStack - slots[index].count);
+        slots[index].count += moved;
+        remaining -= moved;
+      }
+    }
+    for (let index = 0; index < slots.length && remaining > 0; index++) {
+      if (!slots[index]) {
+        slots[index] = createStack(stack.itemId, Math.min(remaining, maxStack), stack.durability, stack.enchantments);
+        remaining -= slots[index].count;
+      }
+    }
+    return remaining;
+  }
+
   /** 가방의 [start, end) 칸에 넣는다. 같은 아이템 칸 먼저, 그다음 빈칸. @returns 못 넣은 개수 */
   moveIntoRange(stack, start, end) {
     const slots = this.inventory.slots;
@@ -484,7 +906,7 @@ export class InventoryScreen {
     }
     for (let index = start; index < end && remaining > 0; index++) {
       if (!slots[index]) {
-        slots[index] = createStack(stack.itemId, Math.min(remaining, maxStack), stack.durability);
+        slots[index] = createStack(stack.itemId, Math.min(remaining, maxStack), stack.durability, stack.enchantments);
         remaining -= slots[index].count;
       }
     }
@@ -597,7 +1019,9 @@ export class InventoryScreen {
     renderSlot(this.cursorSlot, this.cursor);
     this.cursorElement.classList.toggle('is-hidden', !this.cursor);
     this.renderRecipeBook();
+    this.renderEnchantOptions();
     this.updateFurnaceProgress();
+    this.updateBrewingProgress();
     if (this.isPlayerInventory()) {
       this.preview.setEquipment(this.inventory.armor, this.getHeldItemId());
     }
