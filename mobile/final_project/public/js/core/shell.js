@@ -59,7 +59,7 @@ export const MENU = [
     ],
   },
   {
-    // 따로 만든 웹 프로젝트 4개 (public/apps/, 서버 설정은 server/apps.js)
+    // 따로 만든 웹 프로젝트 5개 (public/apps/, 서버 설정은 server/apps.js)
     label: "미니 프로젝트",
     icon: "link",
     items: [
@@ -67,6 +67,7 @@ export const MENU = [
       { href: "/apps/movie/", label: "무비노트", icon: "star" },
       { href: "/apps/bus/", label: "경기버스 도착 안내", icon: "clock" },
       { href: "/apps/travel/", label: "여행 안내", icon: "map" },
+      { href: "/apps/game/", label: "Voxel World", icon: "cube" },
     ],
   },
 ];

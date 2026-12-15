@@ -69,7 +69,7 @@ export function createApp(
     next();
   });
 
-  // 미니 프로젝트 4개(/apps/...): 전용 보안 정책 + 영화·버스·여행 API 중계
+  // 미니 프로젝트 5개(/apps/...): 전용 보안 정책 + 영화·버스·여행 API 중계
   registerMiniApps(app, env);
 
   // 정적 파일: 화면(public), 공용 모듈(shared), 차트 라이브러리

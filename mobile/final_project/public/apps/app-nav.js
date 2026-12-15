@@ -1,4 +1,4 @@
-// 미니 프로젝트 4개와 ECONOVA 를 서로 오가는 햄버거 메뉴.
+// 미니 프로젝트 5개와 ECONOVA 를 서로 오가는 햄버거 메뉴.
 // 각 사이트의 index.html 에 <script src="/apps/app-nav.js" defer></script> 한 줄만 넣으면
 // 오른쪽 아래에 ☰ 버튼이 생기고, 누르면 사이트 목록 서랍이 열린다.
 // 사이트를 추가하려면 아래 SITES 목록에 한 줄 추가 (서버의 server/apps.js MINI_APPS 와 같은 순서)
@@ -10,7 +10,8 @@
     { href: "/apps/weather/", icon: "🌤️", label: "빠른 날씨", desc: "현재 위치·지역 날씨" },
     { href: "/apps/movie/", icon: "🎬", label: "무비노트", desc: "박스오피스·영화 정보" },
     { href: "/apps/bus/", icon: "🚌", label: "경기버스 도착 안내", desc: "정류장 버스 도착 정보" },
-    { href: "/apps/travel/", icon: "🧳", label: "여행 안내", desc: "관광지·축제 정보" }
+    { href: "/apps/travel/", icon: "🧳", label: "여행 안내", desc: "관광지·축제 정보" },
+    { href: "/apps/game/", icon: "🌲", label: "Voxel World", desc: "마인크래프트풍 복셀 게임" }
   ];
 
   // 스타일 파일을 한 번만 불러온다

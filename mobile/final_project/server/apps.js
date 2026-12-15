@@ -1,9 +1,12 @@
-// 미니 프로젝트 4개(/apps/...)를 ECONOVA 안에서 함께 서비스하기 위한 설정과 API 중계.
+// 미니 프로젝트 5개(/apps/...)를 ECONOVA 안에서 함께 서비스하기 위한 설정과 API 중계.
 //  - /apps/weather/  빠른 날씨       (외부 공개 API를 브라우저에서 바로 호출, 키 없음)
 //  - /apps/movie/    무비노트        → /apps/movie/api/...  KOBIS(영화진흥위원회) + TMDB 중계
 //  - /apps/bus/      경기버스 도착 안내 → /apps/bus/api/...    공공데이터포털 경기도 버스 API 중계
 //  - /apps/travel/   여행 안내       → /apps/travel/api/... 한국관광공사 TourAPI 중계
+//  - /apps/game/     Voxel World     (Three.js 복셀 게임, 서버 API 없음. 원본은 저장소의 voxel-world/ 폴더)
 // 인증키는 모두 서버 환경변수(.env)에만 두고 브라우저에는 보내지 않는다.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 const HOUR = 60 * 60 * 1000;
 const TIMEOUT_MS = 10000;
@@ -15,6 +18,7 @@ export const MINI_APPS = [
   { id: "movie", label: "무비노트", href: "/apps/movie/" },
   { id: "bus", label: "경기버스 도착 안내", href: "/apps/bus/" },
   { id: "travel", label: "여행 안내", href: "/apps/travel/" },
+  { id: "game", label: "Voxel World", href: "/apps/game/" },
 ];
 
 /**
@@ -31,6 +35,39 @@ const APPS_CSP = [
   "connect-src 'self' https://api.open-meteo.com https://air-quality-api.open-meteo.com https://geocoding-api.open-meteo.com https://api.bigdatacloud.net",
   "frame-ancestors 'none'",
 ].join("; ");
+
+/**
+ * 게임 화면의 importmap(인라인 <script>) 해시. CSP는 인라인 스크립트를 막으므로
+ * 이 importmap 내용 하나만 해시로 허용한다. 서버가 켜질 때 파일에서 직접 계산해서
+ * 게임의 index.html 을 고쳐도 따로 맞출 필요가 없다.
+ */
+export function importMapHash(html) {
+  // 브라우저는 HTML 을 읽을 때 줄바꿈(CRLF)을 LF 로 바꾼 뒤 해시를 계산하므로 똑같이 맞춘다
+  const match = /<script type="importmap">([\s\S]*?)<\/script>/.exec(html.replace(/\r\n?/g, "\n"));
+  return match ? `'sha256-${createHash("sha256").update(match[1], "utf8").digest("base64")}'` : "";
+}
+
+function readGameImportMapHash() {
+  try {
+    return importMapHash(readFileSync(new URL("../public/apps/game/index.html", import.meta.url), "utf8"));
+  } catch {
+    console.error("게임 index.html 을 읽지 못했습니다: /apps/game/ 이 열리지 않을 수 있습니다.");
+    return "";
+  }
+}
+
+/** 게임 전용 보안 정책: Three.js(jsDelivr) 모듈과 importmap 만 추가로 허용한다 */
+export function gameCsp(hash = readGameImportMapHash()) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' https://cdn.jsdelivr.net ${hash}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' https://cdn.jsdelivr.net",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
 
 // ---------- 공통 도우미 ----------
 
@@ -250,8 +287,11 @@ function registerBusApi(app, env, cache) {
  */
 export function registerMiniApps(app, env = process.env) {
   // /apps 아래에서만 보안 정책을 미니 프로젝트용으로 바꾼다
+  const GAME_CSP = gameCsp();
   app.use("/apps", (req, res, next) => {
-    res.set("Content-Security-Policy", APPS_CSP);
+    // req.path 는 /apps 뒤의 주소 (/game, /game/, /game/src/...)
+    const isGame = req.path === "/game" || req.path.startsWith("/game/");
+    res.set("Content-Security-Policy", isGame ? GAME_CSP : APPS_CSP);
     next();
   });
   const cache = createCache();
